@@ -14,6 +14,7 @@ import {
   Square,
   Trash2,
   Upload,
+  UserPlus,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -62,6 +63,8 @@ export function TaskDetailDrawer({
   const [timerStartedAt, setTimerStartedAt] = useState<number | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [uploading, setUploading] = useState(false);
+  const [editingAssignees, setEditingAssignees] = useState(false);
+  const [draftAssigneeIds, setDraftAssigneeIds] = useState<string[]>([]);
 
   const fetchDetail = useCallback(async () => {
     if (!taskId) return;
@@ -361,9 +364,90 @@ export function TaskDetailDrawer({
 
             {/* Multi-Assignee Completion Tracking */}
             <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Assigned Team Members ({task.assignees?.length ?? 0})
-              </h3>
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Assigned Team Members ({task.assignees?.length ?? 0})
+                </h3>
+                {can(currentUser, "assign_task") && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      if (!editingAssignees) {
+                        setDraftAssigneeIds(
+                          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                          (task.assignees ?? []).map((a: any) => a.user_id)
+                        );
+                      }
+                      setEditingAssignees((v) => !v);
+                    }}
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    {editingAssignees ? "Cancel" : "Assign / Change"}
+                  </Button>
+                )}
+              </div>
+
+              {editingAssignees && can(currentUser, "assign_task") && (
+                <div className="mb-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 dark:border-indigo-900 dark:bg-indigo-950/20">
+                  <div className="mb-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Select one or more team members:
+                  </div>
+                  <div className="grid max-h-44 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                    {teamMembers.map((m) => (
+                      <label
+                        key={m.id}
+                        className="flex cursor-pointer items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 text-xs shadow-2xs hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={draftAssigneeIds.includes(m.id)}
+                          onChange={() =>
+                            setDraftAssigneeIds((prev) =>
+                              prev.includes(m.id)
+                                ? prev.filter((id) => id !== m.id)
+                                : [...prev, m.id]
+                            )
+                          }
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+                        />
+                        <Avatar name={m.full_name} src={m.avatar_url} size="xs" />
+                        <div className="min-w-0">
+                          <div className="truncate font-medium">{m.full_name}</div>
+                          <div className="truncate text-[10px] text-slate-400">
+                            {m.designation ?? m.role?.name}
+                          </div>
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="mt-3 flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setEditingAssignees(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={async () => {
+                        await patchTask(
+                          { action: "update_assignees", assigneeIds: draftAssigneeIds },
+                          "Assignees updated & notified"
+                        );
+                        setEditingAssignees(false);
+                      }}
+                    >
+                      Save Assignees
+                    </Button>
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-2">
                 {(task.assignees ?? []).map(
                   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -402,6 +486,11 @@ export function TaskDetailDrawer({
                       </label>
                     </div>
                   )
+                )}
+                {(task.assignees ?? []).length === 0 && !editingAssignees && (
+                  <p className="text-xs text-slate-400">
+                    No team members assigned yet.
+                  </p>
                 )}
               </div>
             </div>
