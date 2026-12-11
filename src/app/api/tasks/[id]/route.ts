@@ -1,0 +1,287 @@
+import { NextResponse } from "next/server";
+import { createClient, getCurrentProfile } from "@/lib/supabase/server";
+import { can } from "@/lib/permissions/rbac";
+import { dispatchNotification } from "@/lib/notifications/dispatcher";
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params;
+  const profile = await getCurrentProfile();
+  if (!profile) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const supabase = await createClient();
+  const [{ data: task, error }, { data: comments }, { data: attachments }, { data: timeEntries }, { data: activity }] =
+    await Promise.all([
+      supabase
+        .from("tasks")
+        .select(
+          "*, status:task_statuses(*), project:projects(id, name, code), assignees:task_assignees(*, profile:profiles(id, full_name, avatar_url, designation, email)), checklists:task_checklists(*), dependencies:task_dependencies!task_dependencies_task_id_fkey(id, depends_on:tasks!task_dependencies_depends_on_task_id_fkey(id, task_number, title, status:task_statuses(name, color, is_terminal)))"
+        )
+        .eq("id", id)
+        .single(),
+      supabase
+        .from("task_comments")
+        .select("*, author:profiles(id, full_name, avatar_url, designation)")
+        .eq("task_id", id)
+        .is("deleted_at", null)
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("task_attachments")
+        .select("*, uploader:profiles(id, full_name)")
+        .eq("task_id", id)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("time_entries")
+        .select("*, user:profiles(id, full_name)")
+        .eq("task_id", id)
+        .order("work_date", { ascending: false }),
+      supabase
+        .from("activity_logs")
+        .select("*, actor:profiles(id, full_name)")
+        .eq("entity_type", "task")
+        .eq("entity_id", id)
+        .order("created_at", { ascending: false })
+        .limit(40),
+    ]);
+
+  if (error || !task) {
+    return NextResponse.json({ error: "Task not found" }, { status: 404 });
+  }
+
+  return NextResponse.json({
+    task,
+    comments: comments ?? [],
+    attachments: attachments ?? [],
+    timeEntries: timeEntries ?? [],
+    activity: activity ?? [],
+  });
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await context.params;
+    const profile = await getCurrentProfile();
+    if (!profile) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = await request.json();
+    const supabase = await createClient();
+
+    // 1. Toggle individual assignee completion state
+    if (body.action === "toggle_assignee_complete") {
+      const targetUserId = body.userId ?? profile.id;
+      const isCompleted = Boolean(body.isCompleted);
+      const { error } = await supabase
+        .from("task_assignees")
+        .update({
+          is_completed: isCompleted,
+          completed_at: isCompleted ? new Date().toISOString() : null,
+        })
+        .eq("task_id", id)
+        .eq("user_id", targetUserId);
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+
+      await supabase.from("activity_logs").insert({
+        organization_id: profile.organization_id,
+        actor_id: profile.id,
+        entity_type: "task",
+        entity_id: id,
+        action: isCompleted ? "assignee_completed" : "assignee_reopened",
+        summary: `${profile.full_name} marked their part ${isCompleted ? "completed" : "in progress"}`,
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    // 2. Checklist actions
+    if (body.action === "add_checklist") {
+      const { error } = await supabase.from("task_checklists").insert({
+        task_id: id,
+        title: String(body.title ?? "").trim(),
+      });
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (body.action === "toggle_checklist") {
+      const isCompleted = Boolean(body.isCompleted);
+      const { error } = await supabase
+        .from("task_checklists")
+        .update({
+          is_completed: isCompleted,
+          completed_by: isCompleted ? profile.id : null,
+          completed_at: isCompleted ? new Date().toISOString() : null,
+        })
+        .eq("id", body.checklistId)
+        .eq("task_id", id);
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+      return NextResponse.json({ ok: true });
+    }
+
+    // 3. Reassign / update assignees (requires assign_task permission)
+    if (body.action === "update_assignees") {
+      if (!can(profile, "assign_task")) {
+        return NextResponse.json({ error: "You do not have permission to assign tasks" }, { status: 403 });
+      }
+      const assigneeIds: string[] = Array.isArray(body.assigneeIds) ? body.assigneeIds : [];
+      await supabase.from("task_assignees").delete().eq("task_id", id);
+      if (assigneeIds.length > 0) {
+        await supabase.from("task_assignees").insert(
+          assigneeIds.map((uid) => ({
+            task_id: id,
+            user_id: uid,
+            assigned_by: profile.id,
+          }))
+        );
+      }
+      await supabase.from("activity_logs").insert({
+        organization_id: profile.organization_id,
+        actor_id: profile.id,
+        entity_type: "task",
+        entity_id: id,
+        action: "task_reassigned",
+        summary: `Updated task assignees (${assigneeIds.length} assigned)`,
+      });
+      if (assigneeIds.length) {
+        const { data: t } = await supabase.from("tasks").select("task_number, title, due_date, priority").eq("id", id).single();
+        if (t) {
+          await dispatchNotification({
+            organizationId: profile.organization_id,
+            userIds: assigneeIds,
+            type: "task_reassigned",
+            title: `Task Assigned: ${t.task_number} — ${t.title}`,
+            body: `You were assigned by ${profile.full_name}. Priority: ${t.priority.toUpperCase()} | Deadline: ${t.due_date ?? "Not set"}.`,
+            entityType: "task",
+            entityId: id,
+          });
+        }
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    // 4. Standard field / status update
+    const updates: Record<string, unknown> = {};
+    for (const key of [
+      "title",
+      "description",
+      "category",
+      "priority",
+      "status_id",
+      "start_date",
+      "due_date",
+      "estimated_hours",
+      "position",
+    ]) {
+      if (key in body) updates[key] = body[key];
+    }
+
+    let statusName = "";
+    let statusSlug = "";
+    if (typeof updates.status_id === "string") {
+      const { data: st } = await supabase
+        .from("task_statuses")
+        .select("name, slug, is_terminal")
+        .eq("id", updates.status_id)
+        .single();
+      if (st) {
+        statusName = st.name;
+        statusSlug = st.slug;
+        updates.completed_at = st.is_terminal ? new Date().toISOString() : null;
+      }
+    }
+
+    const { data: updatedTask, error } = await supabase
+      .from("tasks")
+      .update(updates)
+      .eq("id", id)
+      .select("*, assignees:task_assignees(user_id)")
+      .single();
+
+    if (error || !updatedTask) {
+      return NextResponse.json(
+        { error: error?.message ?? "Update failed" },
+        { status: 400 }
+      );
+    }
+
+    await supabase.from("activity_logs").insert({
+      organization_id: profile.organization_id,
+      actor_id: profile.id,
+      entity_type: "task",
+      entity_id: id,
+      action: statusName ? "status_changed" : "task_updated",
+      summary: statusName
+        ? `Moved ${updatedTask.task_number} to ${statusName}`
+        : `Updated task ${updatedTask.task_number}`,
+      metadata: updates,
+    });
+
+    const assigneeIds = ((updatedTask.assignees as Array<{ user_id: string }>) ?? [])
+      .map((a) => a.user_id)
+      .filter((uid) => uid !== profile.id);
+
+    if (statusSlug === "revision_required" && assigneeIds.length) {
+      await dispatchNotification({
+        organizationId: profile.organization_id,
+        userIds: assigneeIds,
+        type: "revision_requested",
+        title: `Revision Requested: ${updatedTask.task_number}`,
+        body: `${profile.full_name} requested revisions on "${updatedTask.title}".`,
+        entityType: "task",
+        entityId: id,
+      });
+    } else if (statusSlug === "completed" && assigneeIds.length) {
+      await dispatchNotification({
+        organizationId: profile.organization_id,
+        userIds: assigneeIds,
+        type: "task_approved",
+        title: `Task Completed: ${updatedTask.task_number}`,
+        body: `"${updatedTask.title}" was marked Completed by ${profile.full_name}.`,
+        entityType: "task",
+        entityId: id,
+      });
+    }
+
+    return NextResponse.json({ task: updatedTask });
+  } catch (err) {
+    console.error("Task PATCH error:", err);
+    return NextResponse.json({ error: "Server error" }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params;
+  const profile = await getCurrentProfile();
+  if (!can(profile, "delete_task")) {
+    return NextResponse.json({ error: "Admin permission required" }, { status: 403 });
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("tasks")
+    .update({ archived_at: new Date().toISOString() })
+    .eq("id", id);
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+
+  await supabase.from("activity_logs").insert({
+    organization_id: profile!.organization_id,
+    actor_id: profile!.id,
+    entity_type: "task",
+    entity_id: id,
+    action: "task_archived",
+    summary: "Archived task",
+  });
+
+  return NextResponse.json({ ok: true });
+}

@@ -1,0 +1,194 @@
+export type RoleSlug =
+  | "owner_admin"
+  | "manager"
+  | "social_media_executive"
+  | "designer"
+  | "video_editor"
+  | "department_user";
+
+export type PriorityLevel = "low" | "normal" | "high" | "urgent";
+
+export type ProjectStatus =
+  | "planning"
+  | "not_started"
+  | "active"
+  | "on_hold"
+  | "completed"
+  | "cancelled";
+
+export type DepartmentRequestStatus =
+  | "submitted"
+  | "received"
+  | "reviewing"
+  | "approved"
+  | "in_production"
+  | "under_review"
+  | "revision_required"
+  | "delivered"
+  | "rejected";
+
+export interface Organization {
+  id: string;
+  name: string;
+  slug: string;
+  logo_url: string | null;
+  timezone: string;
+  settings: Record<string, unknown>;
+}
+
+export interface Role {
+  id: string;
+  organization_id: string;
+  slug: RoleSlug;
+  name: string;
+  description: string | null;
+  permissions: Record<string, boolean>;
+}
+
+export interface Department {
+  id: string;
+  organization_id: string;
+  name: string;
+  description: string | null;
+  head_name: string | null;
+  is_active: boolean;
+}
+
+export interface Profile {
+  id: string;
+  organization_id: string;
+  role_id: string;
+  department_id: string | null;
+  full_name: string;
+  email: string;
+  avatar_url: string | null;
+  phone: string | null;
+  whatsapp_number: string | null;
+  designation: string | null;
+  weekly_capacity_hours: number;
+  can_create_projects: boolean;
+  can_assign_tasks: boolean;
+  status: "invited" | "active" | "inactive";
+  created_at: string;
+  updated_at: string;
+  role?: Role;
+  department?: Department | null;
+}
+
+export interface TaskStatusRecord {
+  id: string;
+  organization_id: string;
+  slug: string;
+  name: string;
+  color: string;
+  sort_order: number;
+  is_terminal: boolean;
+  is_default: boolean;
+  is_active: boolean;
+}
+
+export interface ProjectCategory {
+  id: string;
+  organization_id: string;
+  name: string;
+  color: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface Project {
+  id: string;
+  organization_id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  category_id: string | null;
+  cover_image_path: string | null;
+  owner_id: string | null;
+  department_id: string | null;
+  start_date: string | null;
+  deadline: string | null;
+  priority: PriorityLevel;
+  status: ProjectStatus;
+  source_request_id: string | null;
+  archived_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  category?: ProjectCategory | null;
+  owner?: Profile | null;
+  department?: Department | null;
+}
+
+export interface TaskAssignee {
+  id: string;
+  task_id: string;
+  user_id: string;
+  is_watcher: boolean;
+  is_completed: boolean;
+  completed_at: string | null;
+  assigned_by: string | null;
+  assigned_at: string;
+  profile?: Profile;
+}
+
+export interface Task {
+  id: string;
+  organization_id: string;
+  task_number: string;
+  project_id: string | null;
+  title: string;
+  description: string | null;
+  category: string | null;
+  priority: PriorityLevel;
+  status_id: string;
+  created_by: string | null;
+  owner_id: string | null;
+  start_date: string | null;
+  due_date: string | null;
+  estimated_hours: number;
+  actual_hours: number;
+  position: number;
+  source_request_id: string | null;
+  completed_at: string | null;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+  status?: TaskStatusRecord;
+  project?: Project | null;
+  owner?: Profile | null;
+  assignees?: TaskAssignee[];
+}
+
+export interface DepartmentRequest {
+  id: string;
+  organization_id: string;
+  request_number: string;
+  title: string;
+  department_id: string | null;
+  department_name: string | null;
+  requester_user_id: string | null;
+  requester_name: string;
+  requester_email: string;
+  requester_phone: string | null;
+  category: string;
+  brief: string;
+  required_content: string | null;
+  reference_files: Array<{
+    name: string;
+    path: string;
+    size: number;
+    mime: string;
+  }>;
+  delivery_date: string;
+  priority: PriorityLevel;
+  additional_instructions: string | null;
+  status: DepartmentRequestStatus;
+  reviewed_by: string | null;
+  review_notes: string | null;
+  converted_project_id: string | null;
+  converted_task_id: string | null;
+  delivered_at: string | null;
+  created_at: string;
+  updated_at: string;
+}

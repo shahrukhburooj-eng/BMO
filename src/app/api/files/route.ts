@@ -1,0 +1,115 @@
+import { NextResponse } from "next/server";
+import { createClient, getCurrentProfile } from "@/lib/supabase/server";
+
+export async function POST(request: Request) {
+  try {
+    const profile = await getCurrentProfile();
+    if (!profile) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const formData = await request.formData();
+    const file = formData.get("file");
+    const entityType = String(formData.get("entityType") ?? "task");
+    const entityId = String(formData.get("entityId") ?? "");
+    const commentId = formData.get("commentId") ? String(formData.get("commentId")) : null;
+
+    if (!(file instanceof File) || file.size === 0) {
+      return NextResponse.json({ error: "Select a valid file" }, { status: 400 });
+    }
+    if (!entityId) {
+      return NextResponse.json({ error: "Target ID required" }, { status: 400 });
+    }
+
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 150);
+    const storagePath = `${profile.organization_id}/${entityType}/${entityId}/${Date.now()}_${safeName}`;
+
+    const supabase = await createClient();
+    const buffer = await file.arrayBuffer();
+
+    const { error: uploadError } = await supabase.storage
+      .from("workspace-files")
+      .upload(storagePath, buffer, {
+        contentType: file.type || "application/octet-stream",
+        upsert: false,
+      });
+
+    if (uploadError) {
+      return NextResponse.json({ error: uploadError.message }, { status: 400 });
+    }
+
+    if (entityType === "project") {
+      const { data, error } = await supabase
+        .from("project_attachments")
+        .insert({
+          project_id: entityId,
+          storage_path: storagePath,
+          file_name: file.name,
+          mime_type: file.type || "application/octet-stream",
+          file_size_bytes: file.size,
+          uploaded_by: profile.id,
+        })
+        .select("*")
+        .single();
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+      return NextResponse.json({ attachment: data }, { status: 201 });
+    }
+
+    const { data, error } = await supabase
+      .from("task_attachments")
+      .insert({
+        task_id: entityId,
+        comment_id: commentId,
+        storage_path: storagePath,
+        file_name: file.name,
+        mime_type: file.type || "application/octet-stream",
+        file_size_bytes: file.size,
+        uploaded_by: profile.id,
+      })
+      .select("*")
+      .single();
+
+    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+
+    await supabase.from("activity_logs").insert({
+      organization_id: profile.organization_id,
+      actor_id: profile.id,
+      entity_type: "task",
+      entity_id: entityId,
+      action: "file_uploaded",
+      summary: `${profile.full_name} uploaded "${file.name}"`,
+    });
+
+    return NextResponse.json({ attachment: data }, { status: 201 });
+  } catch (err) {
+    console.error("File upload error:", err);
+    return NextResponse.json({ error: "Upload failed" }, { status: 500 });
+  }
+}
+
+export async function GET(request: Request) {
+  const profile = await getCurrentProfile();
+  if (!profile) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const path = searchParams.get("path");
+  if (!path) {
+    return NextResponse.json({ error: "File path required" }, { status: 400 });
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.storage
+    .from("workspace-files")
+    .createSignedUrl(path, 300);
+
+  if (error || !data?.signedUrl) {
+    return NextResponse.json(
+      { error: error?.message ?? "Unable to generate signed URL" },
+      { status: 400 }
+    );
+  }
+
+  return NextResponse.json({ url: data.signedUrl });
+}

@@ -1,0 +1,454 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  ArrowRightCircle,
+  Check,
+  Copy,
+  Plus,
+  XCircle,
+} from "lucide-react";
+import { toast } from "sonner";
+import type { Department, Profile, Project } from "@/types/database";
+import { can } from "@/lib/permissions/rbac";
+import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  Label,
+  Modal,
+  Select,
+  Textarea,
+} from "@/components/ui/primitives";
+import { PRIORITY_STYLES, formatDate } from "@/lib/utils";
+
+const CATEGORIES = [
+  "Poster Design",
+  "Social Media Post",
+  "Carousel",
+  "Video Editing",
+  "Reel",
+  "Event Coverage",
+  "Photography",
+  "Printing Material",
+  "Other",
+];
+
+interface RequestsClientProps {
+  currentUser: Profile;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  initialRequests: any[];
+  departments: Department[];
+  projects: Project[];
+  teamMembers: Profile[];
+  portalToken?: string | null;
+}
+
+export function RequestsClient({
+  currentUser,
+  initialRequests,
+  departments,
+  projects,
+  teamMembers,
+  portalToken,
+}: RequestsClientProps) {
+  const router = useRouter();
+  const isManager = can(currentUser, "manage_department_requests");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [submitOpen, setSubmitOpen] = useState(false);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [convertTarget, setConvertTarget] = useState<any>(null);
+
+  // Submit form state
+  const [form, setForm] = useState({
+    title: "",
+    departmentId: currentUser.department_id ?? departments[0]?.id ?? "",
+    requesterName: currentUser.full_name,
+    requesterEmail: currentUser.email,
+    requesterPhone: currentUser.phone ?? "",
+    category: "Poster Design",
+    brief: "",
+    requiredContent: "",
+    deliveryDate: "",
+    priority: "normal",
+    additionalInstructions: "",
+  });
+
+  // Convert form state
+  const [projectId, setProjectId] = useState("");
+  const [createProject, setCreateProject] = useState(false);
+  const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
+  const [estimatedHours, setEstimatedHours] = useState("2");
+  const [busy, setBusy] = useState(false);
+
+  const filtered = initialRequests.filter(
+    (r) => statusFilter === "all" || r.status === statusFilter
+  );
+
+  function copyPortalLink() {
+    if (!portalToken) return;
+    const url = `${window.location.origin}/request/${portalToken}`;
+    navigator.clipboard.writeText(url);
+    toast.success("Secure Department Request Portal link copied!");
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const res = await fetch("/api/requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Failed to submit");
+        return;
+      }
+      toast.success(`Submitted ${data.request.request_number}`);
+      setSubmitOpen(false);
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateStatus(id: string, status: string) {
+    const res = await fetch(`/api/requests/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    if (!res.ok) {
+      toast.error("Failed to update status");
+      return;
+    }
+    toast.success(`Request marked ${status.replace("_", " ")}`);
+    router.refresh();
+  }
+
+  async function handleConvert(e: React.FormEvent) {
+    e.preventDefault();
+    if (!convertTarget) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/requests/${convertTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "convert_to_task",
+          projectId: projectId || null,
+          createProject,
+          assigneeIds,
+          estimatedHours: Number(estimatedHours || 2),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Conversion failed");
+        return;
+      }
+      toast.success(`Converted into task ${data.task.task_number}`);
+      setConvertTarget(null);
+      setAssigneeIds([]);
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">
+            Internal Department Requests
+          </h1>
+          <p className="text-sm text-slate-500">
+            Centralized creative intake replacing ad-hoc WhatsApp requests.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {isManager && portalToken && (
+            <Button variant="outline" onClick={copyPortalLink}>
+              <Copy className="h-4 w-4" /> Copy Public Request Link
+            </Button>
+          )}
+          <Button onClick={() => setSubmitOpen(true)}>
+            <Plus className="h-4 w-4" /> Submit Request
+          </Button>
+        </div>
+      </div>
+
+      <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <Select
+          className="w-52"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+        >
+          <option value="all">All Statuses</option>
+          <option value="submitted">Submitted</option>
+          <option value="reviewing">Reviewing</option>
+          <option value="approved">Approved</option>
+          <option value="in_production">In Production</option>
+          <option value="delivered">Delivered</option>
+          <option value="rejected">Rejected</option>
+        </Select>
+        <span className="text-xs text-slate-500">
+          {filtered.length} request(s)
+        </span>
+      </Card>
+
+      <div className="space-y-3">
+        {filtered.map((req) => (
+          <Card key={req.id} className="p-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs font-semibold text-indigo-600">
+                    {req.request_number}
+                  </span>
+                  <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    {req.category}
+                  </Badge>
+                  <Badge className={PRIORITY_STYLES[req.priority]?.className}>
+                    {PRIORITY_STYLES[req.priority]?.label}
+                  </Badge>
+                  <Badge className="bg-indigo-50 text-indigo-700 capitalize dark:bg-indigo-950 dark:text-indigo-300">
+                    {req.status.replace("_", " ")}
+                  </Badge>
+                </div>
+                <h3 className="text-base font-semibold">{req.title}</h3>
+                <p className="text-xs text-slate-500">
+                  {req.department_name ?? "Department"} · Requested by{" "}
+                  <strong>{req.requester_name}</strong> ({req.requester_email}) · Needed by{" "}
+                  <strong>{formatDate(req.delivery_date)}</strong>
+                </p>
+                <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">
+                  {req.brief}
+                </p>
+              </div>
+
+              {isManager && (
+                <div className="flex flex-wrap gap-2">
+                  {req.status === "submitted" && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => updateStatus(req.id, "approved")}
+                      >
+                        <Check className="h-3.5 w-3.5 text-emerald-600" /> Approve
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => updateStatus(req.id, "rejected")}
+                      >
+                        <XCircle className="h-3.5 w-3.5 text-rose-500" /> Reject
+                      </Button>
+                    </>
+                  )}
+                  {!req.converted_task_id &&
+                    ["submitted", "received", "reviewing", "approved"].includes(req.status) && (
+                      <Button size="sm" onClick={() => setConvertTarget(req)}>
+                        <ArrowRightCircle className="h-3.5 w-3.5" /> Convert to Task
+                      </Button>
+                    )}
+                  {req.status === "in_production" && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => updateStatus(req.id, "delivered")}
+                    >
+                      <Check className="h-3.5 w-3.5" /> Mark Delivered
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          </Card>
+        ))}
+
+        {filtered.length === 0 && (
+          <Card className="p-10 text-center text-sm text-slate-500">
+            No department requests yet.
+          </Card>
+        )}
+      </div>
+
+      {/* Submit Request Modal */}
+      <Modal
+        open={submitOpen}
+        onClose={() => setSubmitOpen(false)}
+        title="Submit Creative Request"
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <Label>Request Title *</Label>
+            <Input
+              required
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <Label>Department</Label>
+              <Select
+                value={form.departmentId}
+                onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
+              >
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label>Category</Label>
+              <Select
+                value={form.category}
+                onChange={(e) => setForm({ ...form, category: e.target.value })}
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <Label>Required Delivery Date *</Label>
+              <Input
+                type="date"
+                required
+                value={form.deliveryDate}
+                onChange={(e) => setForm({ ...form, deliveryDate: e.target.value })}
+              />
+            </div>
+            <div>
+              <Label>Priority</Label>
+              <Select
+                value={form.priority}
+                onChange={(e) => setForm({ ...form, priority: e.target.value })}
+              >
+                <option value="low">Low</option>
+                <option value="normal">Normal</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </Select>
+            </div>
+          </div>
+          <div>
+            <Label>Detailed Brief *</Label>
+            <Textarea
+              required
+              value={form.brief}
+              onChange={(e) => setForm({ ...form, brief: e.target.value })}
+            />
+          </div>
+          <div>
+            <Label>Required Content / Text</Label>
+            <Textarea
+              value={form.requiredContent}
+              onChange={(e) => setForm({ ...form, requiredContent: e.target.value })}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setSubmitOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Submitting..." : "Submit Request"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Convert to Project / Task Modal */}
+      <Modal
+        open={Boolean(convertTarget)}
+        onClose={() => setConvertTarget(null)}
+        title={`Convert ${convertTarget?.request_number ?? ""} to Production Task`}
+        description="Assign designers, editors, or executives. They will be notified immediately."
+      >
+        <form onSubmit={handleConvert} className="space-y-4">
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={createProject}
+              onChange={(e) => setCreateProject(e.target.checked)}
+            />
+            <span>Also create a dedicated Project for this request</span>
+          </label>
+
+          {!createProject && (
+            <div>
+              <Label>Attach to Existing Project (Optional)</Label>
+              <Select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                <option value="">Standalone Task</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.code} — {p.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+
+          <div>
+            <Label>Estimated Hours</Label>
+            <Input
+              type="number"
+              step="0.5"
+              value={estimatedHours}
+              onChange={(e) => setEstimatedHours(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <Label>Assign Team Members</Label>
+            <div className="grid max-h-40 grid-cols-1 gap-1.5 overflow-y-auto rounded-lg border border-slate-200 p-2 dark:border-slate-700 sm:grid-cols-2">
+              {teamMembers.map((m) => (
+                <label
+                  key={m.id}
+                  className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <input
+                    type="checkbox"
+                    checked={assigneeIds.includes(m.id)}
+                    onChange={() =>
+                      setAssigneeIds((prev) =>
+                        prev.includes(m.id)
+                          ? prev.filter((id) => id !== m.id)
+                          : [...prev, m.id]
+                      )
+                    }
+                  />
+                  <span>{m.full_name}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setConvertTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Converting..." : "Convert & Assign"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

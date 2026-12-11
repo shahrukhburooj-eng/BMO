@@ -1,0 +1,270 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Copy, Mail, Phone, UserPlus } from "lucide-react";
+import { toast } from "sonner";
+import type { Department, Profile, Role } from "@/types/database";
+import { can } from "@/lib/permissions/rbac";
+import {
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  Input,
+  Label,
+  Modal,
+  Select,
+} from "@/components/ui/primitives";
+
+interface TeamClientProps {
+  currentUser: Profile;
+  members: Profile[];
+  roles: Role[];
+  departments: Department[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  tasks: any[];
+}
+
+export function TeamClient({
+  currentUser,
+  members,
+  roles,
+  departments,
+  tasks,
+}: TeamClientProps) {
+  const router = useRouter();
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    fullName: "",
+    email: "",
+    roleId: roles.find((r) => r.slug === "designer")?.id ?? roles[0]?.id ?? "",
+    departmentId: departments[0]?.id ?? "",
+    designation: "",
+  });
+
+  async function handleInvite(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const res = await fetch("/api/auth/invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Failed to invite member");
+        return;
+      }
+      setInviteLink(data.inviteUrl);
+      toast.success(
+        data.emailSent
+          ? "Invitation email sent!"
+          : "Invitation created! Copy the link below to share."
+      );
+      router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">
+            Team Members &amp; Workload Capacity
+          </h1>
+          <p className="text-sm text-slate-500">
+            Monitor team capacity, assigned hours, and manage role-based workspace access.
+          </p>
+        </div>
+        {can(currentUser, "invite_members") && (
+          <Button
+            onClick={() => {
+              setInviteLink(null);
+              setInviteOpen(true);
+            }}
+          >
+            <UserPlus className="h-4 w-4" /> Invite Member
+          </Button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {members.map((m) => {
+          const openTasks = tasks.filter(
+            (t) =>
+              !t.status?.is_terminal &&
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              (t.assignees ?? []).some((a: any) => a.user_id === m.id)
+          );
+          const estHours = openTasks.reduce(
+            (s, t) => s + Number(t.estimated_hours ?? 0),
+            0
+          );
+          const capacity = Number(m.weekly_capacity_hours || 40);
+          const utilPct = Math.min(100, Math.round((estHours / capacity) * 100));
+          const overloaded = estHours > capacity;
+
+          return (
+            <Card key={m.id} className="p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <Avatar name={m.full_name} src={m.avatar_url} size="lg" />
+                  <div>
+                    <h3 className="text-sm font-semibold">{m.full_name}</h3>
+                    <p className="text-xs text-slate-500">
+                      {m.designation ?? m.role?.name}
+                    </p>
+                    <Badge className="mt-1 bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                      {m.role?.name}
+                    </Badge>
+                  </div>
+                </div>
+                <Badge
+                  className={
+                    overloaded
+                      ? "bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+                      : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                  }
+                >
+                  {overloaded ? "Overloaded" : "Available"}
+                </Badge>
+              </div>
+
+              <div className="space-y-1 text-xs text-slate-500">
+                <div className="flex items-center gap-2">
+                  <Mail className="h-3.5 w-3.5" /> {m.email}
+                </div>
+                {(m.whatsapp_number || m.phone) && (
+                  <div className="flex items-center gap-2">
+                    <Phone className="h-3.5 w-3.5" /> {m.whatsapp_number || m.phone}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="mb-1 flex justify-between text-xs">
+                  <span className="text-slate-500">
+                    Workload ({openTasks.length} active tasks)
+                  </span>
+                  <span className="font-semibold">
+                    {estHours.toFixed(1)}h / {capacity}h
+                  </span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                  <div
+                    className={`h-full rounded-full ${
+                      overloaded ? "bg-rose-500" : utilPct > 75 ? "bg-amber-500" : "bg-indigo-600"
+                    }`}
+                    style={{ width: `${utilPct}%` }}
+                  />
+                </div>
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+
+      <Modal
+        open={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        title="Invite Team Member"
+        description="Only invited members can join Burooj Workspace."
+      >
+        {inviteLink ? (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Share this secure one-time invitation link with the team member:
+            </p>
+            <div className="flex gap-2">
+              <Input readOnly value={inviteLink} />
+              <Button
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard.writeText(inviteLink);
+                  toast.success("Copied invite link!");
+                }}
+              >
+                <Copy className="h-4 w-4" />
+              </Button>
+            </div>
+            <div className="flex justify-end">
+              <Button onClick={() => setInviteOpen(false)}>Done</Button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleInvite} className="space-y-4">
+            <div>
+              <Label>Full Name *</Label>
+              <Input
+                required
+                placeholder="e.g. Bilal Hassan"
+                value={form.fullName}
+                onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+              />
+            </div>
+            <div>
+              <Label>Work Email *</Label>
+              <Input
+                type="email"
+                required
+                placeholder="bilal@buroojinstitute.org"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <Label>Role *</Label>
+                <Select
+                  value={form.roleId}
+                  onChange={(e) => setForm({ ...form, roleId: e.target.value })}
+                >
+                  {roles.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <Label>Department</Label>
+                <Select
+                  value={form.departmentId}
+                  onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
+                >
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+            <div>
+              <Label>Designation</Label>
+              <Input
+                placeholder="e.g. Senior Graphic Designer"
+                value={form.designation}
+                onChange={(e) => setForm({ ...form, designation: e.target.value })}
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setInviteOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={saving}>
+                {saving ? "Sending..." : "Send Invitation"}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+    </div>
+  );
+}

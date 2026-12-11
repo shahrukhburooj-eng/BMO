@@ -1,0 +1,634 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  Clock,
+  Download,
+  ExternalLink,
+  MessageSquare,
+  Paperclip,
+  Play,
+  Plus,
+  Send,
+  Square,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { createClient } from "@/lib/supabase/client";
+import type { Profile, TaskStatusRecord } from "@/types/database";
+import { can } from "@/lib/permissions/rbac";
+import {
+  Avatar,
+  Badge,
+  Button,
+  Input,
+  Select,
+  Textarea,
+} from "@/components/ui/primitives";
+import {
+  PRIORITY_STYLES,
+  formatDate,
+  formatDateTime,
+  formatFileSize,
+} from "@/lib/utils";
+
+interface TaskDetailDrawerProps {
+  taskId: string | null;
+  onClose: () => void;
+  onUpdated: () => void;
+  currentUser: Profile;
+  statuses: TaskStatusRecord[];
+  teamMembers: Profile[];
+}
+
+export function TaskDetailDrawer({
+  taskId,
+  onClose,
+  onUpdated,
+  currentUser,
+  statuses,
+  teamMembers,
+}: TaskDetailDrawerProps) {
+  const [loading, setLoading] = useState(false);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [detail, setDetail] = useState<any>(null);
+  const [commentText, setCommentText] = useState("");
+  const [newSubtask, setNewSubtask] = useState("");
+  const [manualHours, setManualHours] = useState("");
+  const [manualNotes, setManualNotes] = useState("");
+  const [timerStartedAt, setTimerStartedAt] = useState<number | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [uploading, setUploading] = useState(false);
+
+  const fetchDetail = useCallback(async () => {
+    if (!taskId) return;
+    try {
+      const res = await fetch(`/api/tasks/${taskId}`);
+      if (res.ok) {
+        const json = await res.json();
+        setDetail(json);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [taskId]);
+
+  useEffect(() => {
+    if (!taskId) return;
+    let active = true;
+    fetch(`/api/tasks/${taskId}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (active && json) setDetail(json);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [taskId]);
+
+  // Supabase Realtime subscription for live comments on this task
+  useEffect(() => {
+    if (!taskId) return;
+    const supabase = createClient();
+    const channel = supabase
+      .channel(`task-comments-${taskId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "task_comments",
+          filter: `task_id=eq.${taskId}`,
+        },
+        () => {
+          fetchDetail();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [taskId, fetchDetail]);
+
+  useEffect(() => {
+    if (!timerStartedAt) return;
+    const interval = setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - timerStartedAt) / 1000));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [timerStartedAt]);
+
+  if (!taskId) return null;
+
+  const task = detail?.task;
+
+  async function patchTask(payload: Record<string, unknown>, successMsg?: string) {
+    const res = await fetch(`/api/tasks/${taskId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast.error(data.error ?? "Update failed");
+      return;
+    }
+    if (successMsg) toast.success(successMsg);
+    await fetchDetail();
+    onUpdated();
+  }
+
+  async function handleAddComment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!commentText.trim()) return;
+    // Detect @mentions by matching member first/full names
+    const mentionedIds = teamMembers
+      .filter((m) =>
+        commentText.toLowerCase().includes(`@${m.full_name.split(" ")[0].toLowerCase()}`)
+      )
+      .map((m) => m.id);
+
+    const res = await fetch(`/api/tasks/${taskId}/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ body: commentText, mentions: mentionedIds }),
+    });
+    if (!res.ok) {
+      toast.error("Failed to post comment");
+      return;
+    }
+    setCommentText("");
+    toast.success("Comment posted");
+    await fetchDetail();
+  }
+
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !taskId) return;
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.set("file", file);
+      fd.set("entityType", "task");
+      fd.set("entityId", taskId);
+      const res = await fetch("/api/files", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Upload failed");
+        return;
+      }
+      toast.success(`Uploaded ${file.name}`);
+      await fetchDetail();
+      onUpdated();
+    } finally {
+      setUploading(false);
+      e.target.value = "";
+    }
+  }
+
+  async function openSignedFile(path: string) {
+    const res = await fetch(`/api/files?path=${encodeURIComponent(path)}`);
+    const data = await res.json();
+    if (!res.ok || !data.url) {
+      toast.error("Unable to open file");
+      return;
+    }
+    window.open(data.url, "_blank", "noopener,noreferrer");
+  }
+
+  async function handleLogManualTime(e: React.FormEvent) {
+    e.preventDefault();
+    const hours = Number(manualHours);
+    if (!hours || hours <= 0) {
+      toast.error("Enter valid hours");
+      return;
+    }
+    const res = await fetch("/api/time-entries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        taskId,
+        durationMinutes: Math.max(1, Math.round(hours * 60)),
+        entryType: "manual",
+        notes: manualNotes,
+      }),
+    });
+    if (!res.ok) {
+      toast.error("Could not log time");
+      return;
+    }
+    setManualHours("");
+    setManualNotes("");
+    toast.success("Time logged");
+    await fetchDetail();
+    onUpdated();
+  }
+
+  async function handleStopTimer() {
+    if (!timerStartedAt) return;
+    const mins = Math.max(1, Math.round((Date.now() - timerStartedAt) / 60000));
+    const startedIso = new Date(timerStartedAt).toISOString();
+    setTimerStartedAt(null);
+    setElapsedSec(0);
+
+    await fetch("/api/time-entries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        taskId,
+        durationMinutes: mins,
+        entryType: "timer",
+        startedAt: startedIso,
+        endedAt: new Date().toISOString(),
+        notes: "Timer session",
+      }),
+    });
+    toast.success(`Saved ${mins} min timer session`);
+    await fetchDetail();
+    onUpdated();
+  }
+
+  async function handleArchiveTask() {
+    if (!confirm("Archive this task? History will remain preserved.")) return;
+    const res = await fetch(`/api/tasks/${taskId}`, { method: "DELETE" });
+    if (res.ok) {
+      toast.success("Task archived");
+      onUpdated();
+      onClose();
+    } else {
+      toast.error("Only Admins can archive tasks");
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/40 backdrop-blur-xs"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl dark:bg-slate-900">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              {task?.task_number ?? "TASK"}
+            </span>
+            {task?.project && (
+              <span className="text-xs text-slate-500">{task.project.name}</span>
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            {can(currentUser, "delete_task") && (
+              <Button variant="ghost" size="icon" onClick={handleArchiveTask} title="Archive task">
+                <Trash2 className="h-4 w-4 text-rose-500" />
+              </Button>
+            )}
+            <Button variant="ghost" size="icon" onClick={onClose}>
+              <X className="h-5 w-5" />
+            </Button>
+          </div>
+        </div>
+
+        {/* Body */}
+        {loading && !task ? (
+          <div className="flex flex-1 items-center justify-center text-sm text-slate-500">
+            Loading task details...
+          </div>
+        ) : task ? (
+          <div className="flex-1 space-y-6 overflow-y-auto p-6">
+            <div>
+              <h2 className="text-xl font-semibold text-slate-900 dark:text-white">
+                {task.title}
+              </h2>
+              {task.description && (
+                <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">
+                  {task.description}
+                </p>
+              )}
+            </div>
+
+            {/* Metadata Controls */}
+            <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/40 sm:grid-cols-3">
+              <div>
+                <div className="mb-1 text-[11px] font-semibold uppercase text-slate-500">
+                  Status
+                </div>
+                <Select
+                  value={task.status_id}
+                  onChange={(e) => patchTask({ status_id: e.target.value }, "Status updated")}
+                >
+                  {statuses.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <div className="mb-1 text-[11px] font-semibold uppercase text-slate-500">
+                  Priority
+                </div>
+                <Select
+                  value={task.priority}
+                  onChange={(e) => patchTask({ priority: e.target.value }, "Priority updated")}
+                >
+                  {Object.entries(PRIORITY_STYLES).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <div className="mb-1 text-[11px] font-semibold uppercase text-slate-500">
+                  Due Date
+                </div>
+                <Input
+                  type="date"
+                  value={task.due_date ?? ""}
+                  onChange={(e) => patchTask({ due_date: e.target.value || null }, "Due date updated")}
+                />
+              </div>
+            </div>
+
+            {/* Multi-Assignee Completion Tracking */}
+            <div>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Assigned Team Members ({task.assignees?.length ?? 0})
+              </h3>
+              <div className="space-y-2">
+                {(task.assignees ?? []).map(
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  (a: any) => (
+                    <div
+                      key={a.id}
+                      className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Avatar name={a.profile?.full_name} src={a.profile?.avatar_url} size="sm" />
+                        <div>
+                          <div className="text-sm font-medium">{a.profile?.full_name}</div>
+                          <div className="text-xs text-slate-500">{a.profile?.designation ?? a.profile?.email}</div>
+                        </div>
+                      </div>
+                      <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(a.is_completed)}
+                          disabled={a.user_id !== currentUser.id && !can(currentUser, "assign_task")}
+                          onChange={(e) =>
+                            patchTask(
+                              {
+                                action: "toggle_assignee_complete",
+                                userId: a.user_id,
+                                isCompleted: e.target.checked,
+                              },
+                              "Assignee progress updated"
+                            )
+                          }
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                        />
+                        <span className={a.is_completed ? "text-emerald-600" : "text-slate-500"}>
+                          {a.is_completed ? "Part Done" : "In Progress"}
+                        </span>
+                      </label>
+                    </div>
+                  )
+                )}
+              </div>
+            </div>
+
+            {/* Checklists / Subtasks */}
+            <div>
+              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <CheckCircle2 className="h-3.5 w-3.5" /> Checklist / Subtasks
+              </h3>
+              <div className="space-y-1.5">
+                {(task.checklists ?? []).map(
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  (c: any) => (
+                    <label
+                      key={c.id}
+                      className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-slate-100 px-3 py-2 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(c.is_completed)}
+                        onChange={(e) =>
+                          patchTask({
+                            action: "toggle_checklist",
+                            checklistId: c.id,
+                            isCompleted: e.target.checked,
+                          })
+                        }
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                      />
+                      <span
+                        className={
+                          c.is_completed
+                            ? "text-sm text-slate-400 line-through"
+                            : "text-sm text-slate-800 dark:text-slate-200"
+                        }
+                      >
+                        {c.title}
+                      </span>
+                    </label>
+                  )
+                )}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newSubtask.trim()) return;
+                  patchTask({ action: "add_checklist", title: newSubtask });
+                  setNewSubtask("");
+                }}
+                className="mt-2 flex gap-2"
+              >
+                <Input
+                  placeholder="Add subtask or checklist item..."
+                  value={newSubtask}
+                  onChange={(e) => setNewSubtask(e.target.value)}
+                />
+                <Button type="submit" variant="outline" size="md">
+                  <Plus className="h-4 w-4" /> Add
+                </Button>
+              </form>
+            </div>
+
+            {/* Time Tracking */}
+            <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    <Clock className="h-3.5 w-3.5" /> Time Tracking
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Estimated: <strong>{task.estimated_hours}h</strong> · Actual logged:{" "}
+                    <strong>{task.actual_hours}h</strong>
+                  </p>
+                </div>
+                {timerStartedAt ? (
+                  <Button variant="danger" size="sm" onClick={handleStopTimer}>
+                    <Square className="h-3.5 w-3.5" />
+                    Stop ({Math.floor(elapsedSec / 60)}m {elapsedSec % 60}s)
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setTimerStartedAt(Date.now())}
+                  >
+                    <Play className="h-3.5 w-3.5" /> Start Timer
+                  </Button>
+                )}
+              </div>
+
+              <form onSubmit={handleLogManualTime} className="mt-3 flex flex-wrap gap-2">
+                <Input
+                  type="number"
+                  step="0.25"
+                  min="0.25"
+                  placeholder="Hours (e.g. 1.5)"
+                  className="w-32"
+                  value={manualHours}
+                  onChange={(e) => setManualHours(e.target.value)}
+                />
+                <Input
+                  placeholder="Work note (optional)"
+                  className="flex-1"
+                  value={manualNotes}
+                  onChange={(e) => setManualNotes(e.target.value)}
+                />
+                <Button type="submit" size="md" variant="secondary">
+                  Log Time
+                </Button>
+              </form>
+            </div>
+
+            {/* Private File Attachments */}
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <Paperclip className="h-3.5 w-3.5" /> Attachments ({detail?.attachments?.length ?? 0})
+                </h3>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+                  <Upload className="h-3.5 w-3.5" />
+                  {uploading ? "Uploading..." : "Upload File"}
+                  <input type="file" className="hidden" onChange={handleFileUpload} disabled={uploading} />
+                </label>
+              </div>
+              <div className="space-y-2">
+                {(detail?.attachments ?? []).map(
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  (file: any) => (
+                    <div
+                      key={file.id}
+                      className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-800"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-medium">{file.file_name}</div>
+                        <div className="text-xs text-slate-500">
+                          {formatFileSize(file.file_size_bytes)} · Uploaded by{" "}
+                          {file.uploader?.full_name ?? "Member"} · {formatDate(file.created_at)}
+                        </div>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openSignedFile(file.storage_path)}
+                      >
+                        {file.mime_type?.startsWith("image/") || file.mime_type === "application/pdf" ? (
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        ) : (
+                          <Download className="h-3.5 w-3.5" />
+                        )}
+                        Open
+                      </Button>
+                    </div>
+                  )
+                )}
+              </div>
+            </div>
+
+            {/* Comments & @Mentions */}
+            <div>
+              <h3 className="mb-3 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <MessageSquare className="h-3.5 w-3.5" /> Discussion ({detail?.comments?.length ?? 0})
+              </h3>
+              <div className="space-y-3">
+                {(detail?.comments ?? []).map(
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  (c: any) => (
+                    <div
+                      key={c.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-800/40"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Avatar name={c.author?.full_name} src={c.author?.avatar_url} size="xs" />
+                          <span className="text-xs font-semibold">{c.author?.full_name}</span>
+                        </div>
+                        <span className="text-[11px] text-slate-400">
+                          {formatDateTime(c.created_at)}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-200">
+                        {c.body}
+                      </p>
+                    </div>
+                  )
+                )}
+              </div>
+              <form onSubmit={handleAddComment} className="mt-3 space-y-2">
+                <Textarea
+                  placeholder="Write a comment... Use @Name to mention a teammate"
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                />
+                <div className="flex justify-end">
+                  <Button type="submit" size="sm">
+                    <Send className="h-3.5 w-3.5" /> Post Comment
+                  </Button>
+                </div>
+              </form>
+            </div>
+
+            {/* Activity Timeline */}
+            <div>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Activity History
+              </h3>
+              <div className="space-y-2 text-xs text-slate-500">
+                {(detail?.activity ?? []).map(
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  (act: any) => (
+                    <div key={act.id} className="flex items-center justify-between border-l-2 border-indigo-200 pl-3 py-0.5 dark:border-indigo-900">
+                      <span>
+                        <strong className="text-slate-700 dark:text-slate-300">
+                          {act.actor?.full_name ?? "System"}
+                        </strong>{" "}
+                        {act.summary}
+                      </span>
+                      <Badge className="bg-slate-100 text-[10px] text-slate-500 dark:bg-slate-800">
+                        {formatDateTime(act.created_at)}
+                      </Badge>
+                    </div>
+                  )
+                )}
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
