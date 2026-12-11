@@ -19,7 +19,7 @@ export async function GET(
       supabase
         .from("tasks")
         .select(
-          "*, status:task_statuses(*), project:projects(id, name, code), assignees:task_assignees(*, profile:profiles(id, full_name, avatar_url, designation, email)), checklists:task_checklists(*), dependencies:task_dependencies!task_dependencies_task_id_fkey(id, depends_on:tasks!task_dependencies_depends_on_task_id_fkey(id, task_number, title, status:task_statuses(name, color, is_terminal)))"
+          "*, status:task_statuses(*), project:projects(id, name, code), assignees:task_assignees(*, profile:profiles!task_assignees_user_id_fkey(id, full_name, avatar_url, designation, email)), checklists:task_checklists(*), dependencies:task_dependencies!task_dependencies_task_id_fkey(id, depends_on:tasks!task_dependencies_depends_on_task_id_fkey(id, task_number, title, status:task_statuses(name, color, is_terminal)))"
         )
         .eq("id", id)
         .single(),

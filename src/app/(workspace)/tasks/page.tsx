@@ -6,9 +6,9 @@ import type { Profile, Project, TaskStatusRecord } from "@/types/database";
 export default async function TasksPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; taskId?: string }>;
 }) {
-  const { q } = await searchParams;
+  const { q, taskId } = await searchParams;
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");
 
@@ -18,7 +18,7 @@ export default async function TasksPage({
       supabase
         .from("tasks")
         .select(
-          "*, status:task_statuses(*), project:projects(id, name, code), assignees:task_assignees(*, profile:profiles(id, full_name, avatar_url)), comments:task_comments(id), attachments:task_attachments(id)"
+          "*, status:task_statuses(*), project:projects(id, name, code), assignees:task_assignees(*, profile:profiles!task_assignees_user_id_fkey(id, full_name, avatar_url)), comments:task_comments(id), attachments:task_attachments(id)"
         )
         .is("archived_at", null)
         .order("due_date", { ascending: true }),
@@ -35,6 +35,7 @@ export default async function TasksPage({
       statuses={(statuses as TaskStatusRecord[]) ?? []}
       teamMembers={(team as Profile[]) ?? []}
       initialSearch={q ?? ""}
+      initialTaskId={taskId ?? null}
     />
   );
 }

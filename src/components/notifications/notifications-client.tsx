@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Bell, CheckCheck } from "lucide-react";
+import { ArrowRight, Bell, CheckCheck } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { Badge, Button, Card } from "@/components/ui/primitives";
@@ -23,13 +23,38 @@ export function NotificationsClient({ items }: { items: any[] }) {
     router.refresh();
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  async function handleOpenNotification(n: any) {
+    if (!n.read_at) {
+      const supabase = createClient();
+      await supabase
+        .from("notifications")
+        .update({ read_at: new Date().toISOString() })
+        .eq("id", n.id);
+    }
+
+    if (n.entity_type === "task" && n.entity_id) {
+      router.push(`/tasks?taskId=${n.entity_id}`);
+      return;
+    }
+    if (n.entity_type === "project" && n.entity_id) {
+      router.push(`/projects/${n.entity_id}`);
+      return;
+    }
+    if (n.entity_type === "department_request") {
+      router.push("/requests");
+      return;
+    }
+    router.refresh();
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Notifications</h1>
           <p className="text-sm text-slate-500">
-            Task assignments, mentions, deadline reminders, and department requests.
+            Click any notification to open the related task, project, or department request.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => markRead()}>
@@ -41,15 +66,23 @@ export function NotificationsClient({ items }: { items: any[] }) {
         {items.map((n) => (
           <Card
             key={n.id}
-            className={`p-4 transition-colors ${
-              n.read_at ? "opacity-75" : "border-indigo-200 bg-indigo-50/30 dark:border-indigo-900 dark:bg-indigo-950/20"
+            className={`p-4 transition-colors cursor-pointer hover:border-indigo-400 dark:hover:border-indigo-600 ${
+              n.read_at
+                ? "opacity-80"
+                : "border-indigo-200 bg-indigo-50/30 dark:border-indigo-900 dark:bg-indigo-950/20"
             }`}
           >
-            <div className="flex items-start justify-between gap-4">
+            <div
+              onClick={() => handleOpenNotification(n)}
+              className="flex items-start justify-between gap-4"
+            >
               <div className="flex gap-3">
                 <Bell className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
                 <div>
-                  <div className="text-sm font-semibold">{n.title}</div>
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                    <span>{n.title}</span>
+                    <ArrowRight className="h-3.5 w-3.5 text-indigo-500" />
+                  </div>
                   <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">
                     {n.body}
                   </p>
@@ -69,7 +102,14 @@ export function NotificationsClient({ items }: { items: any[] }) {
                 </div>
               </div>
               {!n.read_at && (
-                <Button size="sm" variant="ghost" onClick={() => markRead(n.id)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    markRead(n.id);
+                  }}
+                >
                   Mark read
                 </Button>
               )}

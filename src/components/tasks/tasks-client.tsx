@@ -24,6 +24,7 @@ interface TasksClientProps {
   statuses: TaskStatusRecord[];
   teamMembers: Profile[];
   initialSearch?: string;
+  initialTaskId?: string | null;
 }
 
 export function TasksClient({
@@ -33,6 +34,7 @@ export function TasksClient({
   statuses,
   teamMembers,
   initialSearch = "",
+  initialTaskId = null,
 }: TasksClientProps) {
   const router = useRouter();
   const [search, setSearch] = useState(initialSearch);
@@ -42,7 +44,7 @@ export function TasksClient({
   const [assigneeFilter, setAssigneeFilter] = useState("all");
   const [sortBy, setSortBy] = useState<"due_date" | "created_at" | "priority">("due_date");
   const [createOpen, setCreateOpen] = useState(false);
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(initialTaskId);
 
   const priorityRank: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 

@@ -32,7 +32,7 @@ export async function GET(request: Request) {
   let query = supabase
     .from("tasks")
     .select(
-      "*, status:task_statuses(*), project:projects(id, name, code), assignees:task_assignees(*, profile:profiles(id, full_name, avatar_url, designation)), checklists:task_checklists(*), comments:task_comments(id), attachments:task_attachments(id)"
+      "*, status:task_statuses(*), project:projects(id, name, code), assignees:task_assignees(*, profile:profiles!task_assignees_user_id_fkey(id, full_name, avatar_url, designation)), checklists:task_checklists(*), comments:task_comments(id), attachments:task_attachments(id)"
     )
     .is("archived_at", null)
     .order("created_at", { ascending: false });
