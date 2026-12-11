@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient, getCurrentProfile } from "@/lib/supabase/server";
-import { can } from "@/lib/permissions/rbac";
+import { can, getRoleSlug } from "@/lib/permissions/rbac";
 import { dispatchNotification } from "@/lib/notifications/dispatcher";
 
 export async function GET(
@@ -125,10 +125,13 @@ export async function PATCH(
       return NextResponse.json({ ok: true });
     }
 
-    // 3. Reassign / update assignees (requires assign_task permission)
+    // 3. Reassign / update assignees (Owner / Admin only)
     if (body.action === "update_assignees") {
-      if (!can(profile, "assign_task")) {
-        return NextResponse.json({ error: "You do not have permission to assign tasks" }, { status: 403 });
+      if (getRoleSlug(profile) !== "owner_admin") {
+        return NextResponse.json(
+          { error: "Only Owner / Admin can assign or change task assignees" },
+          { status: 403 }
+        );
       }
       const assigneeIds: string[] = Array.isArray(body.assigneeIds) ? body.assigneeIds : [];
       await supabase.from("task_assignees").delete().eq("task_id", id);

@@ -20,7 +20,7 @@ import {
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import type { Profile, TaskStatusRecord } from "@/types/database";
-import { can } from "@/lib/permissions/rbac";
+import { can, getRoleSlug } from "@/lib/permissions/rbac";
 import {
   Avatar,
   Badge,
@@ -368,7 +368,7 @@ export function TaskDetailDrawer({
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Assigned Team Members ({task.assignees?.length ?? 0})
                 </h3>
-                {can(currentUser, "assign_task") && (
+                {getRoleSlug(currentUser) === "owner_admin" && (
                   <Button
                     type="button"
                     variant="outline"
@@ -389,7 +389,7 @@ export function TaskDetailDrawer({
                 )}
               </div>
 
-              {editingAssignees && can(currentUser, "assign_task") && (
+              {editingAssignees && getRoleSlug(currentUser) === "owner_admin" && (
                 <div className="mb-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 dark:border-indigo-900 dark:bg-indigo-950/20">
                   <div className="mb-2 text-xs font-medium text-slate-600 dark:text-slate-300">
                     Select one or more team members:
