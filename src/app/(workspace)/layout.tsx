@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { createClient, getCurrentProfile } from "@/lib/supabase/server";
+import { createClient, getAuthUser, getCurrentProfile } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { WorkspaceShell } from "@/components/layout/workspace-shell";
 import { Card } from "@/components/ui/primitives";
@@ -14,16 +14,25 @@ export default async function WorkspaceLayout({
     redirect("/setup");
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
+  const user = await getAuthUser();
   if (!user) {
     redirect("/login");
   }
 
-  const profile = await getCurrentProfile();
+  const supabase = await createClient();
+  const [profile, { count: unreadCount }, { count: pendingReqCount }] =
+    await Promise.all([
+      getCurrentProfile(),
+      supabase
+        .from("notifications")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user.id)
+        .is("read_at", null),
+      supabase
+        .from("department_requests")
+        .select("id", { count: "exact", head: true })
+        .in("status", ["submitted", "received", "reviewing"]),
+    ]);
   if (!profile) {
     const bootstrapSql = `INSERT INTO public.profiles (id, organization_id, role_id, full_name, email, designation, status)
 SELECT
@@ -73,18 +82,6 @@ ON CONFLICT (id) DO UPDATE SET status = 'active';`;
       </div>
     );
   }
-
-  const [{ count: unreadCount }, { count: pendingReqCount }] = await Promise.all([
-    supabase
-      .from("notifications")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", profile.id)
-      .is("read_at", null),
-    supabase
-      .from("department_requests")
-      .select("id", { count: "exact", head: true })
-      .in("status", ["submitted", "received", "reviewing"]),
-  ]);
 
   return (
     <WorkspaceShell

@@ -1,9 +1,10 @@
+import { cache } from "react";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import type { Profile } from "@/types/database";
 import { isSupabaseConfigured } from "./config";
 
-export async function createClient() {
+export const createClient = cache(async () => {
   const cookieStore = await cookies();
   return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -31,17 +32,23 @@ export async function createClient() {
       },
     }
   );
-}
+});
 
-export async function getCurrentProfile(): Promise<Profile | null> {
+export const getAuthUser = cache(async () => {
   if (!isSupabaseConfigured()) return null;
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  return user ?? null;
+});
 
+export const getCurrentProfile = cache(async (): Promise<Profile | null> => {
+  if (!isSupabaseConfigured()) return null;
+  const user = await getAuthUser();
   if (!user) return null;
 
+  const supabase = await createClient();
   const { data: profile, error } = await supabase
     .from("profiles")
     .select("*, role:roles(*), department:departments(*)")
@@ -50,8 +57,8 @@ export async function getCurrentProfile(): Promise<Profile | null> {
     .maybeSingle();
 
   if (error) {
-    console.error("[getCurrentProfile] Supabase error:", error.message, error);
+    console.error("[getCurrentProfile] Supabase error:", error.message);
   }
 
   return (profile as Profile | null) ?? null;
-}
+});

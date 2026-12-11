@@ -14,12 +14,12 @@ const PUBLIC_PATHS = [
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Always allow static assets, public department request links, and cron/public APIs
+  // Always allow static assets, API routes (which perform their own server auth),
+  // public department request links, and cron endpoints without extra middleware RTT
   if (
     pathname.startsWith("/_next") ||
+    pathname.startsWith("/api/") ||
     pathname.startsWith("/request/") ||
-    pathname.startsWith("/api/requests/public") ||
-    pathname.startsWith("/api/cron/") ||
     pathname === "/favicon.ico"
   ) {
     return NextResponse.next();
