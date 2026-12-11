@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Copy, Mail, Phone, UserPlus } from "lucide-react";
+import { Copy, Mail, Phone, Trash2, UserCheck, UserPlus, UserX } from "lucide-react";
 import { toast } from "sonner";
 import type { Department, Profile, Role } from "@/types/database";
 import { can } from "@/lib/permissions/rbac";
@@ -37,6 +37,62 @@ export function TeamClient({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [actionId, setActionId] = useState<string | null>(null);
+  const isAdmin = can(currentUser, "remove_members");
+
+  async function handleToggleStatus(m: Profile) {
+    const nextStatus = m.status === "active" ? "inactive" : "active";
+    if (
+      nextStatus === "inactive" &&
+      !confirm(`Deactivate ${m.full_name}? They will immediately lose access to Burooj Workspace until reactivated.`)
+    ) {
+      return;
+    }
+    setActionId(m.id);
+    try {
+      const res = await fetch(`/api/team/${m.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Update failed");
+        return;
+      }
+      toast.success(
+        nextStatus === "inactive"
+          ? `${m.full_name} deactivated`
+          : `${m.full_name} reactivated`
+      );
+      router.refresh();
+    } finally {
+      setActionId(null);
+    }
+  }
+
+  async function handleDeleteMember(m: Profile) {
+    if (
+      !confirm(
+        `Permanently delete ${m.full_name} (${m.email})? This deletes their login account. If you want to keep their record, use Deactivate instead.`
+      )
+    ) {
+      return;
+    }
+    setActionId(m.id);
+    try {
+      const res = await fetch(`/api/team/${m.id}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Delete failed");
+        return;
+      }
+      toast.success(`${m.full_name} removed from workspace`);
+      router.refresh();
+    } finally {
+      setActionId(null);
+    }
+  }
   const [form, setForm] = useState({
     fullName: "",
     email: "",
@@ -127,12 +183,18 @@ export function TeamClient({
                 </div>
                 <Badge
                   className={
-                    overloaded
-                      ? "bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
-                      : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                    m.status === "inactive"
+                      ? "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                      : overloaded
+                        ? "bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+                        : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
                   }
                 >
-                  {overloaded ? "Overloaded" : "Available"}
+                  {m.status === "inactive"
+                    ? "Inactive"
+                    : overloaded
+                      ? "Overloaded"
+                      : "Available"}
                 </Badge>
               </div>
 
@@ -165,6 +227,36 @@ export function TeamClient({
                   />
                 </div>
               </div>
+
+              {isAdmin && m.id !== currentUser.id && (
+                <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={actionId === m.id}
+                    onClick={() => handleToggleStatus(m)}
+                  >
+                    {m.status === "active" ? (
+                      <>
+                        <UserX className="h-3.5 w-3.5 text-amber-600" /> Deactivate
+                      </>
+                    ) : (
+                      <>
+                        <UserCheck className="h-3.5 w-3.5 text-emerald-600" /> Activate
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={actionId === m.id}
+                    onClick={() => handleDeleteMember(m)}
+                    className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                  </Button>
+                </div>
+              )}
             </Card>
           );
         })}
