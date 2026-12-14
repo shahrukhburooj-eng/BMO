@@ -213,14 +213,17 @@ export function MyWorkClient({
         </div>
       )}
 
-      <TaskDetailDrawer
-        taskId={selectedTaskId}
-        onClose={() => setSelectedTaskId(null)}
-        onUpdated={() => router.refresh()}
-        currentUser={currentUser}
-        statuses={statuses}
-        teamMembers={teamMembers}
-      />
+      {selectedTaskId && (
+        <TaskDetailDrawer
+          key={selectedTaskId}
+          taskId={selectedTaskId}
+          onClose={() => setSelectedTaskId(null)}
+          onUpdated={() => router.refresh()}
+          currentUser={currentUser}
+          statuses={statuses}
+          teamMembers={teamMembers}
+        />
+      )}
     </div>
   );
 }

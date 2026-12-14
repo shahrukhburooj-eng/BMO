@@ -80,7 +80,7 @@ export function TaskDetailDrawer({
   const fetchDetail = useCallback(async () => {
     if (!taskId) return;
     try {
-      const res = await fetch(`/api/tasks/${taskId}`);
+      const res = await fetch(`/api/tasks/${taskId}`, { cache: "no-store" });
       if (res.ok) {
         const json = await res.json();
         setDetail(json);
@@ -93,7 +93,7 @@ export function TaskDetailDrawer({
   useEffect(() => {
     if (!taskId) return;
     let active = true;
-    fetch(`/api/tasks/${taskId}`)
+    fetch(`/api/tasks/${taskId}`, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (active && json) setDetail(json);
@@ -141,7 +141,10 @@ export function TaskDetailDrawer({
 
   if (!taskId) return null;
 
-  const task = detail?.task;
+  const isCurrentTask = detail?.task?.id === taskId;
+  const task = isCurrentTask ? detail.task : null;
+  const activeDetail = isCurrentTask ? detail : null;
+  const isLoadingTask = !task || loading;
   const canEditTask = Boolean(
     task &&
       (getRoleSlug(currentUser) === "owner_admin" ||
@@ -355,7 +358,7 @@ export function TaskDetailDrawer({
         </div>
 
         {/* Body */}
-        {loading && !task ? (
+        {isLoadingTask && !task ? (
           <div className="flex flex-1 items-center justify-center text-sm text-slate-500">
             Loading task details...
           </div>
@@ -751,7 +754,7 @@ export function TaskDetailDrawer({
             <div>
               <div className="mb-2 flex items-center justify-between">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <Paperclip className="h-3.5 w-3.5" /> Attachments ({detail?.attachments?.length ?? 0})
+                  <Paperclip className="h-3.5 w-3.5" /> Attachments ({activeDetail?.attachments?.length ?? 0})
                 </h3>
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
                   <Upload className="h-3.5 w-3.5" />
