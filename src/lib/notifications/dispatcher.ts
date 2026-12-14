@@ -74,12 +74,19 @@ const whatsappProvider: NotificationProvider = {
     const token = process.env.WHATSAPP_ACCESS_TOKEN;
     if (!phoneId || !token || !toWhatsApp) return false;
 
-    const cleanPhone = toWhatsApp.replace(/[^0-9]/g, "");
+    let cleanPhone = toWhatsApp.replace(/[^0-9]/g, "");
+    if (cleanPhone.startsWith("00")) {
+      cleanPhone = cleanPhone.slice(2);
+    } else if (cleanPhone.length === 11 && cleanPhone.startsWith("03")) {
+      // Auto-convert local Pakistani mobile format (03XXXXXXXXX -> 923XXXXXXXXX)
+      cleanPhone = "92" + cleanPhone.slice(1);
+    }
     if (!cleanPhone) return false;
 
     const version = process.env.WHATSAPP_API_VERSION ?? "v21.0";
     const templateMap: Record<string, string | undefined> = {
       task_assigned: process.env.WHATSAPP_TEMPLATE_TASK_ASSIGNED,
+      task_reassigned: process.env.WHATSAPP_TEMPLATE_TASK_ASSIGNED,
       deadline_approaching: process.env.WHATSAPP_TEMPLATE_DEADLINE_REMINDER,
       task_overdue: process.env.WHATSAPP_TEMPLATE_TASK_OVERDUE,
     };
@@ -138,7 +145,7 @@ export async function dispatchNotification(payload: NotificationPayload) {
   const admin = createAdminClient();
   const { data: users } = await admin
     .from("profiles")
-    .select("id, email, whatsapp_number, notification_preferences(*)")
+    .select("id, email, phone, whatsapp_number, notification_preferences(*)")
     .in("id", uniqueIds)
     .eq("status", "active");
 
@@ -147,6 +154,7 @@ export async function dispatchNotification(payload: NotificationPayload) {
   for (const user of users as Array<{
     id: string;
     email: string;
+    phone: string | null;
     whatsapp_number: string | null;
     notification_preferences?: Array<{
       in_app_enabled: boolean;
@@ -172,9 +180,10 @@ export async function dispatchNotification(payload: NotificationPayload) {
       });
     }
 
-    if (prefs?.whatsapp_enabled && user.whatsapp_number) {
+    const targetWhatsApp = user.whatsapp_number || user.phone;
+    if ((prefs?.whatsapp_enabled ?? true) && targetWhatsApp) {
       channelsSent.whatsapp = await whatsappProvider.send({
-        toWhatsApp: user.whatsapp_number,
+        toWhatsApp: targetWhatsApp,
         payload,
       });
     }
