@@ -8,8 +8,10 @@ import {
   ExternalLink,
   MessageSquare,
   Paperclip,
+  Pencil,
   Play,
   Plus,
+  Save,
   Send,
   Square,
   Trash2,
@@ -65,6 +67,15 @@ export function TaskDetailDrawer({
   const [uploading, setUploading] = useState(false);
   const [editingAssignees, setEditingAssignees] = useState(false);
   const [draftAssigneeIds, setDraftAssigneeIds] = useState<string[]>([]);
+  const [editingTask, setEditingTask] = useState(false);
+  const [editForm, setEditForm] = useState({
+    title: "",
+    description: "",
+    category: "",
+    start_date: "",
+    due_date: "",
+    estimated_hours: "0",
+  });
 
   const fetchDetail = useCallback(async () => {
     if (!taskId) return;
@@ -131,6 +142,44 @@ export function TaskDetailDrawer({
   if (!taskId) return null;
 
   const task = detail?.task;
+  const canEditTask = Boolean(
+    task &&
+      (getRoleSlug(currentUser) === "owner_admin" ||
+        task.created_by === currentUser.id)
+  );
+
+  function startEditingTask() {
+    if (!task) return;
+    setEditForm({
+      title: task.title ?? "",
+      description: task.description ?? "",
+      category: task.category ?? "",
+      start_date: task.start_date ?? "",
+      due_date: task.due_date ?? "",
+      estimated_hours: String(task.estimated_hours ?? 0),
+    });
+    setEditingTask(true);
+  }
+
+  async function handleSaveTaskEdits(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editForm.title.trim()) {
+      toast.error("Task title cannot be empty");
+      return;
+    }
+    await patchTask(
+      {
+        title: editForm.title.trim(),
+        description: editForm.description.trim() || null,
+        category: editForm.category.trim() || null,
+        start_date: editForm.start_date || null,
+        due_date: editForm.due_date || null,
+        estimated_hours: Number(editForm.estimated_hours || 0),
+      },
+      "Task details updated"
+    );
+    setEditingTask(false);
+  }
 
   async function patchTask(payload: Record<string, unknown>, successMsg?: string) {
     const res = await fetch(`/api/tasks/${taskId}`, {
@@ -289,6 +338,11 @@ export function TaskDetailDrawer({
             )}
           </div>
           <div className="flex items-center gap-1">
+            {canEditTask && !editingTask && (
+              <Button variant="outline" size="sm" onClick={startEditingTask}>
+                <Pencil className="h-3.5 w-3.5" /> Edit Task
+              </Button>
+            )}
             {can(currentUser, "delete_task") && (
               <Button variant="ghost" size="icon" onClick={handleArchiveTask} title="Archive task">
                 <Trash2 className="h-4 w-4 text-rose-500" />
@@ -307,16 +361,104 @@ export function TaskDetailDrawer({
           </div>
         ) : task ? (
           <div className="flex-1 space-y-6 overflow-y-auto p-6">
-            <div>
-              <h2 className="text-xl font-semibold text-slate-900 dark:text-white">
-                {task.title}
-              </h2>
-              {task.description && (
-                <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">
-                  {task.description}
-                </p>
-              )}
-            </div>
+            {editingTask && canEditTask ? (
+              <form
+                onSubmit={handleSaveTaskEdits}
+                className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 dark:border-indigo-900 dark:bg-indigo-950/20"
+              >
+                <div>
+                  <div className="mb-1 text-[11px] font-semibold uppercase text-slate-500">
+                    Task Title *
+                  </div>
+                  <Input
+                    required
+                    value={editForm.title}
+                    onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <div className="mb-1 text-[11px] font-semibold uppercase text-slate-500">
+                    Brief / Description
+                  </div>
+                  <Textarea
+                    className="min-h-[140px]"
+                    value={editForm.description}
+                    onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <div className="mb-1 text-[11px] font-semibold uppercase text-slate-500">
+                      Category
+                    </div>
+                    <Input
+                      value={editForm.category}
+                      onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <div className="mb-1 text-[11px] font-semibold uppercase text-slate-500">
+                      Estimated Hours
+                    </div>
+                    <Input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={editForm.estimated_hours}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, estimated_hours: e.target.value })
+                      }
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <div className="mb-1 text-[11px] font-semibold uppercase text-slate-500">
+                      Start Date
+                    </div>
+                    <Input
+                      type="date"
+                      value={editForm.start_date}
+                      onChange={(e) => setEditForm({ ...editForm, start_date: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <div className="mb-1 text-[11px] font-semibold uppercase text-slate-500">
+                      Due Date
+                    </div>
+                    <Input
+                      type="date"
+                      value={editForm.due_date}
+                      onChange={(e) => setEditForm({ ...editForm, due_date: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setEditingTask(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm">
+                    <Save className="h-3.5 w-3.5" /> Save Changes
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <div>
+                <h2 className="text-xl font-semibold text-slate-900 dark:text-white">
+                  {task.title}
+                </h2>
+                {task.description && (
+                  <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">
+                    {task.description}
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Metadata Controls */}
             <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/40 sm:grid-cols-3">
@@ -341,6 +483,7 @@ export function TaskDetailDrawer({
                 </div>
                 <Select
                   value={task.priority}
+                  disabled={!canEditTask}
                   onChange={(e) => patchTask({ priority: e.target.value }, "Priority updated")}
                 >
                   {Object.entries(PRIORITY_STYLES).map(([k, v]) => (
@@ -356,6 +499,7 @@ export function TaskDetailDrawer({
                 </div>
                 <Input
                   type="date"
+                  disabled={!canEditTask}
                   value={task.due_date ?? ""}
                   onChange={(e) => patchTask({ due_date: e.target.value || null }, "Due date updated")}
                 />

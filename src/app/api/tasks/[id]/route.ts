@@ -170,6 +170,30 @@ export async function PATCH(
     }
 
     // 4. Standard field / status update
+    const detailFields = [
+      "title",
+      "description",
+      "category",
+      "priority",
+      "start_date",
+      "due_date",
+      "estimated_hours",
+    ];
+    const editingDetails = detailFields.some((k) => k in body);
+    if (editingDetails && getRoleSlug(profile) !== "owner_admin") {
+      const { data: existingTask } = await supabase
+        .from("tasks")
+        .select("created_by")
+        .eq("id", id)
+        .single();
+      if (!existingTask || existingTask.created_by !== profile.id) {
+        return NextResponse.json(
+          { error: "Only Owner/Admin or the task creator can edit task details" },
+          { status: 403 }
+        );
+      }
+    }
+
     const updates: Record<string, unknown> = {};
     for (const key of [
       "title",
