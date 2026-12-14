@@ -1,15 +1,38 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Bell, CheckCheck } from "lucide-react";
+import { ArrowRight, Bell, CheckCheck, Clock } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 import { formatDateTime } from "@/lib/utils";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function NotificationsClient({ items }: { items: any[] }) {
+export function NotificationsClient({ items, canTriggerReminders = false }: { items: any[]; canTriggerReminders?: boolean }) {
   const router = useRouter();
+  const [checking, setChecking] = useState(false);
+
+  async function handleCheckReminders() {
+    setChecking(true);
+    try {
+      const res = await fetch("/api/reminders/check", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Failed to check reminders");
+        return;
+      }
+      const total = (data.approachingCount ?? 0) + (data.overdueCount ?? 0);
+      toast.success(
+        total > 0
+          ? `Sent ${data.approachingCount} upcoming & ${data.overdueCount} overdue reminder(s)`
+          : "All due-date reminders are already up to date"
+      );
+      router.refresh();
+    } finally {
+      setChecking(false);
+    }
+  }
 
   async function markRead(id?: string) {
     const supabase = createClient();
@@ -57,9 +80,16 @@ export function NotificationsClient({ items }: { items: any[] }) {
             Click any notification to open the related task, project, or department request.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => markRead()}>
-          <CheckCheck className="h-4 w-4" /> Mark All Read
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {canTriggerReminders && (
+            <Button variant="outline" size="sm" onClick={handleCheckReminders} disabled={checking}>
+              <Clock className="h-4 w-4" /> {checking ? "Checking..." : "Check Due Reminders"}
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={() => markRead()}>
+            <CheckCheck className="h-4 w-4" /> Mark All Read
+          </Button>
+        </div>
       </div>
 
       <div className="space-y-2.5">

@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
+import { toast } from "sonner";
 import {
   BarChart3,
   Bell,
@@ -46,13 +47,68 @@ export function WorkspaceShell({
   const { theme, setTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [liveUnread, setLiveUnread] = useState(unreadNotifications);
+
+  useEffect(() => {
+    setLiveUnread(unreadNotifications);
+  }, [unreadNotifications]);
+
+  // Run a deduplicated due-date reminder check once per browser session
+  useEffect(() => {
+    const key = `burooj_reminders_${new Date().toISOString().slice(0, 10)}`;
+    if (typeof window !== "undefined" && !sessionStorage.getItem(key)) {
+      sessionStorage.setItem(key, "1");
+      fetch("/api/reminders/check", { method: "POST" }).catch(() => {});
+    }
+  }, []);
+
+  // Live Supabase Realtime notifications (instant popup when assigned or reminded)
+  useEffect(() => {
+    const supabase = createClient();
+    const channel = supabase
+      .channel(`user-notifications-${profile.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${profile.id}`,
+        },
+        (payload) => {
+          const n = payload.new as {
+            title?: string;
+            body?: string;
+            entity_type?: string;
+            entity_id?: string;
+          };
+          setLiveUnread((c) => c + 1);
+          toast.info(n.title ?? "New Notification", {
+            description: n.body,
+            duration: 8000,
+            action:
+              n.entity_type === "task" && n.entity_id
+                ? {
+                    label: "Open Task",
+                    onClick: () => router.push(`/tasks?taskId=${n.entity_id}`),
+                  }
+                : undefined,
+          });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [profile.id, router]);
 
   const deptOnly = isDepartmentUser(profile);
 
   const navItems = deptOnly
     ? [
         { href: "/requests", label: "Department Requests", icon: Inbox, badge: 0 },
-        { href: "/notifications", label: "Notifications", icon: Bell, badge: unreadNotifications },
+        { href: "/notifications", label: "Notifications", icon: Bell, badge: liveUnread },
         { href: "/settings", label: "My Profile", icon: Settings, badge: 0 },
       ]
     : [
@@ -69,7 +125,7 @@ export function WorkspaceShell({
         },
         { href: "/team", label: "Team Members", icon: Users, badge: 0 },
         { href: "/reports", label: "Reports & Analytics", icon: BarChart3, badge: 0 },
-        { href: "/notifications", label: "Notifications", icon: Bell, badge: unreadNotifications },
+        { href: "/notifications", label: "Notifications", icon: Bell, badge: liveUnread },
         { href: "/settings", label: "Settings", icon: Settings, badge: 0 },
       ];
 
@@ -222,7 +278,7 @@ export function WorkspaceShell({
               aria-label="Notifications"
             >
               <Bell className="h-4 w-4" />
-              {unreadNotifications > 0 && (
+              {liveUnread > 0 && (
                 <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-rose-500" />
               )}
             </Link>

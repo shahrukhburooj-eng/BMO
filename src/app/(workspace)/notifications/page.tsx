@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient, getCurrentProfile } from "@/lib/supabase/server";
+import { isManagerOrAdmin } from "@/lib/permissions/rbac";
 import { NotificationsClient } from "@/components/notifications/notifications-client";
 
 export default async function NotificationsPage() {
@@ -14,5 +15,10 @@ export default async function NotificationsPage() {
     .order("created_at", { ascending: false })
     .limit(60);
 
-  return <NotificationsClient items={items ?? []} />;
+  return (
+    <NotificationsClient
+      items={items ?? []}
+      canTriggerReminders={isManagerOrAdmin(profile)}
+    />
+  );
 }
