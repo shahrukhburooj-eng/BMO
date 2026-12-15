@@ -24,6 +24,7 @@ export async function PATCH(
     "start_date",
     "deadline",
     "priority",
+    "division",
     "status",
   ]) {
     if (key in body) allowed[key] = body[key];

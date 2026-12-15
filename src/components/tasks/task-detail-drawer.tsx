@@ -37,6 +37,13 @@ import {
   formatDateTime,
   formatFileSize,
 } from "@/lib/utils";
+import {
+  formatElapsed,
+  getActiveTimer,
+  setActiveTimer,
+  subscribeActiveTimer,
+  type ActiveTimer,
+} from "@/lib/timer";
 
 interface TaskDetailDrawerProps {
   taskId: string | null;
@@ -64,7 +71,7 @@ export function TaskDetailDrawer({
   const [newSubtask, setNewSubtask] = useState("");
   const [manualHours, setManualHours] = useState("");
   const [manualNotes, setManualNotes] = useState("");
-  const [timerStartedAt, setTimerStartedAt] = useState<number | null>(null);
+  const [globalTimer, setGlobalTimer] = useState<ActiveTimer | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [editingAssignees, setEditingAssignees] = useState(false);
@@ -134,12 +141,25 @@ export function TaskDetailDrawer({
   }, [taskId, fetchDetail]);
 
   useEffect(() => {
-    if (!timerStartedAt) return;
+    const sync = (t: ActiveTimer | null) => {
+      setGlobalTimer(t);
+      setElapsedSec(
+        t && t.taskId === taskId
+          ? Math.max(0, Math.floor((Date.now() - t.startedAt) / 1000))
+          : 0
+      );
+    };
+    sync(getActiveTimer());
+    return subscribeActiveTimer(sync);
+  }, [taskId]);
+
+  useEffect(() => {
+    if (!globalTimer || globalTimer.taskId !== taskId) return;
     const interval = setInterval(() => {
-      setElapsedSec(Math.floor((Date.now() - timerStartedAt) / 1000));
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - globalTimer.startedAt) / 1000)));
     }, 1000);
     return () => clearInterval(interval);
-  }, [timerStartedAt]);
+  }, [globalTimer, taskId]);
 
   if (!taskId) return null;
 
@@ -288,14 +308,32 @@ export function TaskDetailDrawer({
     onUpdated();
   }
 
+  function handleStartTimer() {
+    if (!task) return;
+    const existing = getActiveTimer();
+    if (existing && existing.taskId !== task.id) {
+      toast.error(
+        `A timer is already running on ${existing.taskNumber}. Stop it from the top bar first.`
+      );
+      return;
+    }
+    setActiveTimer({
+      taskId: task.id,
+      taskNumber: task.task_number,
+      taskTitle: task.title,
+      startedAt: Date.now(),
+    });
+    toast.success(`Timer started on ${task.task_number} (stays active in top bar)`);
+  }
+
   async function handleStopTimer() {
-    if (!timerStartedAt) return;
-    const mins = Math.max(1, Math.round((Date.now() - timerStartedAt) / 60000));
-    const startedIso = new Date(timerStartedAt).toISOString();
-    setTimerStartedAt(null);
+    if (!globalTimer || globalTimer.taskId !== taskId) return;
+    const mins = Math.max(1, Math.round((Date.now() - globalTimer.startedAt) / 60000));
+    const startedIso = new Date(globalTimer.startedAt).toISOString();
+    setActiveTimer(null);
     setElapsedSec(0);
 
-    await fetch("/api/time-entries", {
+    const res = await fetch("/api/time-entries", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -307,6 +345,10 @@ export function TaskDetailDrawer({
         notes: "Timer session",
       }),
     });
+    if (!res.ok) {
+      toast.error("Could not save timer session");
+      return;
+    }
     toast.success(`Saved ${mins} min timer session`);
     await fetchDetail();
     onUpdated();
@@ -502,6 +544,24 @@ export function TaskDetailDrawer({
                       {p.code} — {p.name}
                     </option>
                   ))}
+                </Select>
+              </div>
+              <div>
+                <div className="mb-1 text-[11px] font-semibold uppercase text-slate-500">
+                  Division
+                </div>
+                <Select
+                  value={task.division ?? "marketing"}
+                  disabled={!canEditTask}
+                  onChange={(e) =>
+                    patchTask(
+                      { division: e.target.value },
+                      `Moved to ${e.target.value === "media" ? "Media" : "Marketing"}`
+                    )
+                  }
+                >
+                  <option value="marketing">Marketing</option>
+                  <option value="media">Media</option>
                 </Select>
               </div>
               <div>
@@ -736,16 +796,16 @@ export function TaskDetailDrawer({
                     <strong>{task.actual_hours}h</strong>
                   </p>
                 </div>
-                {timerStartedAt ? (
+                {globalTimer?.taskId === task.id ? (
                   <Button variant="danger" size="sm" onClick={handleStopTimer}>
                     <Square className="h-3.5 w-3.5" />
-                    Stop ({Math.floor(elapsedSec / 60)}m {elapsedSec % 60}s)
+                    Stop ({formatElapsed(elapsedSec)})
                   </Button>
                 ) : (
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setTimerStartedAt(Date.now())}
+                    onClick={handleStartTimer}
                   >
                     <Play className="h-3.5 w-3.5" /> Start Timer
                   </Button>
@@ -772,6 +832,32 @@ export function TaskDetailDrawer({
                   Log Time
                 </Button>
               </form>
+
+              {(activeDetail?.timeEntries ?? []).length > 0 && (
+                <div className="mt-3 space-y-1.5 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <div className="text-[11px] font-semibold uppercase text-slate-400">
+                    Logged Sessions ({activeDetail.timeEntries.length})
+                  </div>
+                  {(activeDetail.timeEntries ?? []).slice(0, 8).map(
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    (entry: any) => (
+                      <div
+                        key={entry.id}
+                        className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300"
+                      >
+                        <span>
+                          <strong>{entry.user?.full_name ?? "Member"}</strong> ·{" "}
+                          {(entry.duration_minutes / 60).toFixed(2)}h
+                          {entry.notes ? ` — ${entry.notes}` : ""}
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          {formatDate(entry.work_date)}
+                        </span>
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Private File Attachments */}

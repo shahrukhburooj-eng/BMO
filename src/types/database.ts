@@ -6,6 +6,8 @@ export type RoleSlug =
   | "video_editor"
   | "department_user";
 
+export type Division = "media" | "marketing";
+
 export type PriorityLevel = "low" | "normal" | "high" | "urgent";
 
 export type ProjectStatus =
@@ -110,6 +112,7 @@ export interface Project {
   deadline: string | null;
   priority: PriorityLevel;
   status: ProjectStatus;
+  division?: Division;
   source_request_id: string | null;
   archived_at: string | null;
   created_by: string | null;
@@ -140,6 +143,7 @@ export interface Task {
   title: string;
   description: string | null;
   category: string | null;
+  division?: Division;
   priority: PriorityLevel;
   status_id: string;
   created_by: string | null;

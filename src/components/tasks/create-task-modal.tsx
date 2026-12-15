@@ -20,6 +20,7 @@ interface CreateTaskModalProps {
   statuses: TaskStatusRecord[];
   teamMembers: Profile[];
   defaultProjectId?: string;
+  defaultDivision?: "media" | "marketing";
 }
 
 export function CreateTaskModal({
@@ -30,10 +31,12 @@ export function CreateTaskModal({
   statuses,
   teamMembers,
   defaultProjectId,
+  defaultDivision = "marketing",
 }: CreateTaskModalProps) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [projectId, setProjectId] = useState(defaultProjectId ?? "");
+  const [division, setDivision] = useState<"media" | "marketing">(defaultDivision);
   const [category, setCategory] = useState("Graphic Design");
   const [priority, setPriority] = useState("normal");
   const [statusId, setStatusId] = useState(
@@ -68,6 +71,7 @@ export function CreateTaskModal({
           title,
           description,
           projectId: projectId || null,
+          division,
           category,
           priority,
           statusId: statusId || undefined,
@@ -118,7 +122,17 @@ export function CreateTaskModal({
           />
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div>
+            <Label>Department / Division *</Label>
+            <Select
+              value={division}
+              onChange={(e) => setDivision(e.target.value as "media" | "marketing")}
+            >
+              <option value="marketing">Marketing</option>
+              <option value="media">Media</option>
+            </Select>
+          </div>
           <div>
             <Label>Project</Label>
             <Select value={projectId} onChange={(e) => setProjectId(e.target.value)}>

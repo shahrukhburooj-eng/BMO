@@ -14,6 +14,7 @@ const createProjectSchema = z.object({
   startDate: z.string().optional().nullable(),
   deadline: z.string().optional().nullable(),
   priority: z.enum(["low", "normal", "high", "urgent"]).default("normal"),
+  division: z.enum(["media", "marketing"]).default("marketing"),
   status: z
     .enum(["planning", "not_started", "active", "on_hold", "completed", "cancelled"])
     .default("planning"),
@@ -76,6 +77,7 @@ export async function POST(request: Request) {
         start_date: d.startDate || null,
         deadline: d.deadline || null,
         priority: d.priority,
+        division: d.division,
         status: d.status,
         created_by: profile!.id,
       })

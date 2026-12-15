@@ -15,12 +15,15 @@ import {
   LayoutDashboard,
   ListTodo,
   LogOut,
+  Megaphone,
   Menu,
   Moon,
   Search,
   Settings,
+  Square,
   Sun,
   Users,
+  Video,
   X,
 } from "lucide-react";
 import type { Profile } from "@/types/database";
@@ -28,6 +31,13 @@ import { can, isDepartmentUser } from "@/lib/permissions/rbac";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
+import {
+  formatElapsed,
+  getActiveTimer,
+  setActiveTimer,
+  subscribeActiveTimer,
+  type ActiveTimer,
+} from "@/lib/timer";
 
 interface WorkspaceShellProps {
   profile: Profile;
@@ -48,10 +58,61 @@ export function WorkspaceShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [liveUnread, setLiveUnread] = useState(unreadNotifications);
+  const [runningTimer, setRunningTimer] = useState<ActiveTimer | null>(null);
+  const [timerSec, setTimerSec] = useState(0);
+  const [stoppingTimer, setStoppingTimer] = useState(false);
 
   useEffect(() => {
     setLiveUnread(unreadNotifications);
   }, [unreadNotifications]);
+
+  // Persistent live timer synced across all pages and task drawer
+  useEffect(() => {
+    const sync = (t: ActiveTimer | null) => {
+      setRunningTimer(t);
+      setTimerSec(t ? Math.max(0, Math.floor((Date.now() - t.startedAt) / 1000)) : 0);
+    };
+    sync(getActiveTimer());
+    return subscribeActiveTimer(sync);
+  }, []);
+
+  useEffect(() => {
+    if (!runningTimer) return;
+    const id = setInterval(() => {
+      setTimerSec(Math.max(0, Math.floor((Date.now() - runningTimer.startedAt) / 1000)));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [runningTimer]);
+
+  async function handleStopGlobalTimer() {
+    if (!runningTimer || stoppingTimer) return;
+    setStoppingTimer(true);
+    try {
+      const mins = Math.max(1, Math.round((Date.now() - runningTimer.startedAt) / 60000));
+      const res = await fetch("/api/time-entries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskId: runningTimer.taskId,
+          durationMinutes: mins,
+          entryType: "timer",
+          startedAt: new Date(runningTimer.startedAt).toISOString(),
+          endedAt: new Date().toISOString(),
+          notes: "Timer session",
+        }),
+      });
+      if (!res.ok) {
+        toast.error("Could not save timer session");
+        return;
+      }
+      const savedNum = runningTimer.taskNumber;
+      setActiveTimer(null);
+      toast.success(`Saved ${mins} min to ${savedNum}`);
+      router.refresh();
+    } finally {
+      setStoppingTimer(false);
+    }
+  }
 
   // Run a deduplicated due-date reminder check once per browser session
   useEffect(() => {
@@ -113,6 +174,8 @@ export function WorkspaceShell({
       ]
     : [
         { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, badge: 0 },
+        { href: "/marketing", label: "Marketing", icon: Megaphone, badge: 0 },
+        { href: "/media", label: "Media", icon: Video, badge: 0 },
         { href: "/projects", label: "Projects", icon: FolderKanban, badge: 0 },
         { href: "/tasks", label: "All Tasks", icon: ListTodo, badge: 0 },
         { href: "/my-work", label: "My Work", icon: CheckSquare, badge: 0 },
@@ -264,6 +327,28 @@ export function WorkspaceShell({
           </div>
 
           <div className="flex items-center gap-2">
+            {runningTimer && (
+              <div className="flex items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-300">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-rose-500" />
+                <button
+                  type="button"
+                  onClick={() => router.push(`/tasks?taskId=${runningTimer.taskId}`)}
+                  className="max-w-[140px] truncate font-mono font-semibold hover:underline"
+                  title={runningTimer.taskTitle}
+                >
+                  {runningTimer.taskNumber} · {formatElapsed(timerSec)}
+                </button>
+                <button
+                  type="button"
+                  disabled={stoppingTimer}
+                  onClick={handleStopGlobalTimer}
+                  className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                >
+                  <Square className="h-2.5 w-2.5 fill-current" /> Stop
+                </button>
+              </div>
+            )}
+
             <button
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"

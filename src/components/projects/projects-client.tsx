@@ -38,6 +38,7 @@ export function ProjectsClient({
 }: ProjectsClientProps) {
   const router = useRouter();
   const [search, setSearch] = useState("");
+  const [divisionFilter, setDivisionFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [createOpen, setCreateOpen] = useState(false);
@@ -45,6 +46,7 @@ export function ProjectsClient({
   // Create form state
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [division, setDivision] = useState<"media" | "marketing">("marketing");
   const [categoryId, setCategoryId] = useState(categories[0]?.id ?? "");
   const [departmentId, setDepartmentId] = useState(departments[0]?.id ?? "");
   const [ownerId, setOwnerId] = useState(currentUser.id);
@@ -56,6 +58,7 @@ export function ProjectsClient({
   const [saving, setSaving] = useState(false);
 
   const filtered = initialProjects.filter((p) => {
+    if (divisionFilter !== "all" && (p.division ?? "marketing") !== divisionFilter) return false;
     if (statusFilter !== "all" && p.status !== statusFilter) return false;
     if (categoryFilter !== "all" && p.category_id !== categoryFilter) return false;
     if (
@@ -79,6 +82,7 @@ export function ProjectsClient({
         body: JSON.stringify({
           name,
           description,
+          division,
           categoryId: categoryId || null,
           departmentId: departmentId || null,
           ownerId: ownerId || currentUser.id,
@@ -123,7 +127,7 @@ export function ProjectsClient({
 
       {/* Filters */}
       <Card className="p-4">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <Input
@@ -133,6 +137,11 @@ export function ProjectsClient({
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
+          <Select value={divisionFilter} onChange={(e) => setDivisionFilter(e.target.value)}>
+            <option value="all">All Divisions (Media &amp; Marketing)</option>
+            <option value="marketing">Marketing</option>
+            <option value="media">Media</option>
+          </Select>
           <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="all">All Statuses</option>
             <option value="planning">Planning</option>
@@ -199,6 +208,15 @@ export function ProjectsClient({
                     )}
 
                     <div className="mt-3 flex flex-wrap gap-1.5">
+                      <Badge
+                        className={
+                          p.division === "media"
+                            ? "bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300"
+                            : "bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300"
+                        }
+                      >
+                        {p.division === "media" ? "Media" : "Marketing"}
+                      </Badge>
                       {p.category && (
                         <Badge
                           style={{
@@ -281,7 +299,17 @@ export function ProjectsClient({
               onChange={(e) => setDescription(e.target.value)}
             />
           </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <Label>Division *</Label>
+              <Select
+                value={division}
+                onChange={(e) => setDivision(e.target.value as "media" | "marketing")}
+              >
+                <option value="marketing">Marketing</option>
+                <option value="media">Media</option>
+              </Select>
+            </div>
             <div>
               <Label>Category</Label>
               <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
@@ -293,7 +321,7 @@ export function ProjectsClient({
               </Select>
             </div>
             <div>
-              <Label>Department</Label>
+              <Label>Requesting Department</Label>
               <Select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>

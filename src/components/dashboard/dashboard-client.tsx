@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Bar,
   BarChart,
@@ -15,11 +16,14 @@ import {
 } from "recharts";
 import {
   AlertTriangle,
+  ArrowRight,
   CalendarClock,
   CheckCircle2,
   Clock,
   FolderKanban,
   ListTodo,
+  Megaphone,
+  Video,
 } from "lucide-react";
 import type { Department, Profile, Project, TaskStatusRecord } from "@/types/database";
 import { isManagerOrAdmin } from "@/lib/permissions/rbac";
@@ -49,6 +53,7 @@ export function DashboardClient({
   recentActivity,
 }: DashboardClientProps) {
   const showTeam = isManagerOrAdmin(currentUser);
+  const [divisionFilter, setDivisionFilter] = useState<"all" | "marketing" | "media">("all");
   const [projectFilter, setProjectFilter] = useState("all");
   const [memberFilter, setMemberFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -63,16 +68,18 @@ export function DashboardClient({
   const filteredProjects = useMemo(
     () =>
       projects.filter((p) => {
+        if (divisionFilter !== "all" && (p.division ?? "marketing") !== divisionFilter) return false;
         if (projectFilter !== "all" && p.id !== projectFilter) return false;
         if (deptFilter !== "all" && p.department_id !== deptFilter) return false;
         return true;
       }),
-    [projects, projectFilter, deptFilter]
+    [projects, divisionFilter, projectFilter, deptFilter]
   );
 
   const filteredTasks = useMemo(
     () =>
       tasks.filter((t) => {
+        if (divisionFilter !== "all" && (t.division ?? "marketing") !== divisionFilter) return false;
         if (projectFilter !== "all" && t.project_id !== projectFilter) return false;
         if (statusFilter !== "all" && t.status_id !== statusFilter) return false;
         if (
@@ -92,8 +99,26 @@ export function DashboardClient({
         if (dateTo && t.due_date && t.due_date > dateTo) return false;
         return true;
       }),
-    [tasks, projectFilter, statusFilter, deptFilter, filteredProjects, memberFilter, dateFrom, dateTo]
+    [tasks, divisionFilter, projectFilter, statusFilter, deptFilter, filteredProjects, memberFilter, dateFrom, dateTo]
   );
+
+  const divisionSummary = useMemo(() => {
+    const calc = (div: "marketing" | "media") => {
+      const divProjects = projects.filter((p) => (p.division ?? "marketing") === div);
+      const divTasks = tasks.filter((t) => (t.division ?? "marketing") === div);
+      const done = divTasks.filter((t) => t.status?.is_terminal).length;
+      const overdue = divTasks.filter((t) => isOverdue(t.due_date, t.status?.is_terminal)).length;
+      return {
+        projects: divProjects.length,
+        tasks: divTasks.length,
+        done,
+        open: divTasks.length - done,
+        overdue,
+        pct: divTasks.length ? Math.round((done / divTasks.length) * 100) : 0,
+      };
+    };
+    return { marketing: calc("marketing"), media: calc("media") };
+  }, [projects, tasks]);
 
   const stats = useMemo(() => {
     const completed = filteredTasks.filter((t) => t.status?.is_terminal);
@@ -207,13 +232,122 @@ export function DashboardClient({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">
-          {showTeam ? "Executive Dashboard" : "My Performance Dashboard"}
-        </h1>
-        <p className="text-sm text-slate-500">
-          Real-time statistics computed directly from live PostgreSQL records.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">
+            {showTeam ? "Executive Dashboard" : "My Performance Dashboard"}
+          </h1>
+          <p className="text-sm text-slate-500">
+            Real-time statistics computed directly from live PostgreSQL records.
+          </p>
+        </div>
+
+        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
+          {(
+            [
+              ["all", "All Departments"],
+              ["marketing", "Marketing"],
+              ["media", "Media"],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setDivisionFilter(k)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                divisionFilter === k
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Marketing & Media Separate Department Sections */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Link href="/marketing">
+          <Card className="p-5 transition-all hover:border-sky-400 hover:shadow-md dark:hover:border-sky-600">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-100 text-sky-600 dark:bg-sky-950 dark:text-sky-400">
+                  <Megaphone className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold">Marketing Department</h2>
+                  <p className="text-xs text-slate-500">
+                    Campaigns, social media, copywriting &amp; promotions
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="h-4 w-4 text-slate-400" />
+            </div>
+            <div className="mt-4 grid grid-cols-4 gap-2 text-center text-xs">
+              <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
+                <div className="font-bold">{divisionSummary.marketing.projects}</div>
+                <div className="text-[10px] text-slate-500">Projects</div>
+              </div>
+              <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
+                <div className="font-bold">{divisionSummary.marketing.open}</div>
+                <div className="text-[10px] text-slate-500">Open</div>
+              </div>
+              <div className="rounded-lg bg-emerald-50 p-2 dark:bg-emerald-950/40">
+                <div className="font-bold text-emerald-700 dark:text-emerald-400">
+                  {divisionSummary.marketing.done}
+                </div>
+                <div className="text-[10px] text-slate-500">Done</div>
+              </div>
+              <div className="rounded-lg bg-sky-50 p-2 dark:bg-sky-950/40">
+                <div className="font-bold text-sky-700 dark:text-sky-400">
+                  {divisionSummary.marketing.pct}%
+                </div>
+                <div className="text-[10px] text-slate-500">Complete</div>
+              </div>
+            </div>
+          </Card>
+        </Link>
+
+        <Link href="/media">
+          <Card className="p-5 transition-all hover:border-purple-400 hover:shadow-md dark:hover:border-purple-600">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-100 text-purple-600 dark:bg-purple-950 dark:text-purple-400">
+                  <Video className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold">Media Department</h2>
+                  <p className="text-xs text-slate-500">
+                    Video production, editing, design &amp; media operations
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="h-4 w-4 text-slate-400" />
+            </div>
+            <div className="mt-4 grid grid-cols-4 gap-2 text-center text-xs">
+              <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
+                <div className="font-bold">{divisionSummary.media.projects}</div>
+                <div className="text-[10px] text-slate-500">Projects</div>
+              </div>
+              <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
+                <div className="font-bold">{divisionSummary.media.open}</div>
+                <div className="text-[10px] text-slate-500">Open</div>
+              </div>
+              <div className="rounded-lg bg-emerald-50 p-2 dark:bg-emerald-950/40">
+                <div className="font-bold text-emerald-700 dark:text-emerald-400">
+                  {divisionSummary.media.done}
+                </div>
+                <div className="text-[10px] text-slate-500">Done</div>
+              </div>
+              <div className="rounded-lg bg-purple-50 p-2 dark:bg-purple-950/40">
+                <div className="font-bold text-purple-700 dark:text-purple-400">
+                  {divisionSummary.media.pct}%
+                </div>
+                <div className="text-[10px] text-slate-500">Complete</div>
+              </div>
+            </div>
+          </Card>
+        </Link>
       </div>
 
       {/* Filters */}
