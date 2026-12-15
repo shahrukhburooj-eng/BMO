@@ -287,6 +287,7 @@ export function TasksClient({
           currentUser={currentUser}
           statuses={statuses}
           teamMembers={teamMembers}
+          projects={projects}
         />
       )}
     </div>

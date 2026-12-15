@@ -37,6 +37,7 @@ interface ProjectDetailClientProps {
   activity: any[];
   statuses: TaskStatusRecord[];
   teamMembers: Profile[];
+  allProjects: Project[];
 }
 
 export function ProjectDetailClient({
@@ -47,6 +48,7 @@ export function ProjectDetailClient({
   activity,
   statuses,
   teamMembers,
+  allProjects,
 }: ProjectDetailClientProps) {
   const router = useRouter();
   const [tab, setTab] = useState<"tasks" | "timeline" | "files" | "activity">("tasks");
@@ -373,6 +375,7 @@ export function ProjectDetailClient({
           currentUser={currentUser}
           statuses={statuses}
           teamMembers={teamMembers}
+          projects={allProjects}
         />
       )}
     </div>

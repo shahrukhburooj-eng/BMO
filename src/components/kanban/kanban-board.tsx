@@ -366,6 +366,7 @@ export function KanbanBoard({
           currentUser={currentUser}
           statuses={statuses}
           teamMembers={teamMembers}
+          projects={projects}
         />
       )}
     </div>

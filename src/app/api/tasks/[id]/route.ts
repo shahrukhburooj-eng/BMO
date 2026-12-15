@@ -188,18 +188,14 @@ export async function PATCH(
       "description",
       "category",
       "priority",
+      "project_id",
       "start_date",
       "due_date",
       "estimated_hours",
     ];
     const editingDetails = detailFields.some((k) => k in body);
     if (editingDetails && getRoleSlug(profile) !== "owner_admin") {
-      const { data: existingTask } = await supabase
-        .from("tasks")
-        .select("created_by")
-        .eq("id", id)
-        .single();
-      if (!existingTask || existingTask.created_by !== profile.id) {
+      if (orgTask.created_by !== profile.id) {
         return NextResponse.json(
           { error: "Only Owner/Admin or the task creator can edit task details" },
           { status: 403 }
@@ -213,6 +209,7 @@ export async function PATCH(
       "description",
       "category",
       "priority",
+      "project_id",
       "status_id",
       "start_date",
       "due_date",
@@ -220,6 +217,21 @@ export async function PATCH(
       "position",
     ]) {
       if (key in body) updates[key] = body[key];
+    }
+
+    if ("project_id" in updates && updates.project_id) {
+      const { data: targetProj } = await supabase
+        .from("projects")
+        .select("id")
+        .eq("id", String(updates.project_id))
+        .eq("organization_id", profile.organization_id)
+        .maybeSingle();
+      if (!targetProj) {
+        return NextResponse.json(
+          { error: "Target project not found" },
+          { status: 400 }
+        );
+      }
     }
 
     let statusName = "";

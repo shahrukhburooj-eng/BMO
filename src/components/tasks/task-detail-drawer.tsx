@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import type { Profile, TaskStatusRecord } from "@/types/database";
+import type { Profile, Project, TaskStatusRecord } from "@/types/database";
 import { can, getRoleSlug } from "@/lib/permissions/rbac";
 import {
   Avatar,
@@ -45,6 +45,7 @@ interface TaskDetailDrawerProps {
   currentUser: Profile;
   statuses: TaskStatusRecord[];
   teamMembers: Profile[];
+  projects?: Project[];
 }
 
 export function TaskDetailDrawer({
@@ -54,6 +55,7 @@ export function TaskDetailDrawer({
   currentUser,
   statuses,
   teamMembers,
+  projects = [],
 }: TaskDetailDrawerProps) {
   const [loading, setLoading] = useState(false);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -464,7 +466,7 @@ export function TaskDetailDrawer({
             )}
 
             {/* Metadata Controls */}
-            <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/40 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/40 sm:grid-cols-2">
               <div>
                 <div className="mb-1 text-[11px] font-semibold uppercase text-slate-500">
                   Status
@@ -476,6 +478,28 @@ export function TaskDetailDrawer({
                   {statuses.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <div className="mb-1 text-[11px] font-semibold uppercase text-slate-500">
+                  Project
+                </div>
+                <Select
+                  value={task.project_id ?? ""}
+                  disabled={!canEditTask || projects.length === 0}
+                  onChange={(e) =>
+                    patchTask(
+                      { project_id: e.target.value || null },
+                      e.target.value ? "Task moved to project" : "Task unlinked from project"
+                    )
+                  }
+                >
+                  <option value="">Standalone (No project)</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.code} — {p.name}
                     </option>
                   ))}
                 </Select>

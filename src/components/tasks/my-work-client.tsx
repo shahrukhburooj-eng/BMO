@@ -222,6 +222,7 @@ export function MyWorkClient({
           currentUser={currentUser}
           statuses={statuses}
           teamMembers={teamMembers}
+          projects={projects}
         />
       )}
     </div>
