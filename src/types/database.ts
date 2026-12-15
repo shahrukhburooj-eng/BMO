@@ -267,9 +267,14 @@ export interface MediaVideo {
   long_editor_id: string | null;
   edited_video_url: string | null;
   long_edit_completed_at: string | null;
+  long_edit_brief?: string | null;
+  long_edit_due_date?: string | null;
   long_thumbnail_designer_id?: string | null;
   long_thumbnail_url?: string | null;
   long_thumbnail_status?: "pending" | "in_progress" | "approved";
+  long_thumbnail_text?: string | null;
+  long_thumbnail_brief?: string | null;
+  long_thumbnail_due_date?: string | null;
   censor_required: boolean;
   censor_reviewer_id: string | null;
   censor_status: "not_needed" | "pending" | "approved" | "revision_required";

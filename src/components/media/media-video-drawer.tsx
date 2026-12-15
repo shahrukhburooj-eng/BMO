@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { MediaVideo, MediaVideoClip, Profile } from "@/types/database";
+import type { MediaVideo, MediaVideoClip, Profile, Project } from "@/types/database";
 import { isManagerOrAdmin } from "@/lib/permissions/rbac";
 import {
   Badge,
@@ -64,6 +64,7 @@ interface MediaVideoDrawerProps {
   video: MediaVideo;
   currentUser: Profile;
   teamMembers: Profile[];
+  projects?: Project[];
   onClose: () => void;
   onUpdated: () => void;
 }
@@ -72,6 +73,7 @@ export function MediaVideoDrawer({
   video: initialVideo,
   currentUser,
   teamMembers,
+  projects = [],
   onClose,
   onUpdated,
 }: MediaVideoDrawerProps) {
@@ -123,7 +125,16 @@ export function MediaVideoDrawer({
 
   // Stage 2: Long Edit & Long Thumbnail
   const [editedVideoUrl, setEditedVideoUrl] = useState(video.edited_video_url ?? "");
+  const [longEditBrief, setLongEditBrief] = useState(video.long_edit_brief ?? "");
+  const [longEditDueDate, setLongEditDueDate] = useState(video.long_edit_due_date ?? "");
   const [longThumbnailUrl, setLongThumbnailUrl] = useState(video.long_thumbnail_url ?? "");
+  const [longThumbnailText, setLongThumbnailText] = useState(video.long_thumbnail_text ?? "");
+  const [longThumbnailBrief, setLongThumbnailBrief] = useState(video.long_thumbnail_brief ?? "");
+  const [longThumbnailDueDate, setLongThumbnailDueDate] = useState(
+    video.long_thumbnail_due_date ?? ""
+  );
+
+  const projectName = projects.find((p) => p.id === video.project_id)?.name ?? null;
 
   // Stage 3: Censor
   const [censorNotes, setCensorNotes] = useState(video.censor_notes ?? "");
@@ -341,7 +352,73 @@ export function MediaVideoDrawer({
         </div>
 
         {/* Active Stage Body (Calm, Focused, Single View) */}
-        <div className="flex-1 overflow-y-auto px-6 py-6">
+        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-5">
+          {/* Always-visible Video & Project Context Bar for Editors, Designers & All Members */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/60">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-slate-600 dark:text-slate-300">
+              <span>
+                <strong className="text-slate-800 dark:text-slate-100">Project:</strong>{" "}
+                {projectName ?? "Standalone Media Video"}
+              </span>
+              <span>
+                <strong className="text-slate-800 dark:text-slate-100">Type:</strong>{" "}
+                {video.video_type}
+              </span>
+              {video.speaker_name && (
+                <span>
+                  <strong className="text-slate-800 dark:text-slate-100">Speaker:</strong>{" "}
+                  {video.speaker_name}
+                </span>
+              )}
+              {video.recording_date && (
+                <span>
+                  <strong className="text-slate-800 dark:text-slate-100">Recorded:</strong>{" "}
+                  {video.recording_date}
+                </span>
+              )}
+              {video.handover_date && (
+                <span>
+                  <strong className="text-slate-800 dark:text-slate-100">Handover:</strong>{" "}
+                  {video.handover_date}
+                </span>
+              )}
+              {video.footage_location && (
+                <span>
+                  <strong className="text-slate-800 dark:text-slate-100">Footage:</strong>{" "}
+                  {video.footage_location}
+                </span>
+              )}
+            </div>
+            {video.recording_notes && (
+              <p className="mt-2 border-t border-slate-200/80 pt-2 text-xs text-slate-700 dark:border-slate-800 dark:text-slate-300">
+                <strong className="text-slate-800 dark:text-slate-100">Production Notes:</strong>{" "}
+                {video.recording_notes}
+              </p>
+            )}
+            {video.edited_video_url && (
+              <div className="mt-2 flex flex-wrap gap-3 border-t border-slate-200/80 pt-2 dark:border-slate-800">
+                <a
+                  href={video.edited_video_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
+                >
+                  <ExternalLink className="h-3 w-3" /> Open Edited Long Video
+                </a>
+                {video.long_thumbnail_url && (
+                  <a
+                    href={video.long_thumbnail_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-pink-600 hover:underline"
+                  >
+                    <ExternalLink className="h-3 w-3" /> Open Long Thumbnail
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* TAB 1: RECORDING & HANDOVER */}
           {activeTab === "recording" && (
             <div className="space-y-5">
@@ -516,6 +593,8 @@ export function MediaVideoDrawer({
                             patchVideo(
                               {
                                 long_editor_id: e.target.value || null,
+                                long_edit_brief: longEditBrief.trim() || null,
+                                long_edit_due_date: longEditDueDate || null,
                                 stage: video.stage === "recording" ? "long_editing" : video.stage,
                               },
                               "Long-form editor assigned & task created in My Work"
@@ -537,6 +616,66 @@ export function MediaVideoDrawer({
                       </Badge>
                     )}
                   </div>
+
+                  {/* Editing Brief: Manager edits, Editor reads */}
+                  {manager ? (
+                    <div className="space-y-2 rounded-lg bg-blue-50/40 p-3 dark:bg-blue-950/20">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <div className="sm:col-span-2">
+                          <Label className="text-xs">Editing Brief / Instructions for Editor</Label>
+                          <Textarea
+                            rows={2}
+                            placeholder="Intro/outro style, Ayat overlays, lower-thirds, target duration, cuts..."
+                            value={longEditBrief}
+                            onChange={(e) => setLongEditBrief(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-xs">Edit Due Date</Label>
+                          <Input
+                            type="date"
+                            value={longEditDueDate}
+                            onChange={(e) => setLongEditDueDate(e.target.value)}
+                          />
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="mt-2 w-full"
+                            disabled={saving}
+                            onClick={() =>
+                              patchVideo(
+                                {
+                                  long_edit_brief: longEditBrief.trim() || null,
+                                  long_edit_due_date: longEditDueDate || null,
+                                },
+                                "Editing brief saved"
+                              )
+                            }
+                          >
+                            Save Brief
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-xs text-slate-700 dark:border-blue-900 dark:bg-blue-950/30 dark:text-slate-200">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-blue-900 dark:text-blue-200">
+                          Editing Brief & Instructions
+                        </span>
+                        {video.long_edit_due_date && (
+                          <Badge className="bg-blue-100 text-blue-800">
+                            Due: {video.long_edit_due_date}
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="mt-1 whitespace-pre-wrap">
+                        {video.long_edit_brief ||
+                          video.recording_notes ||
+                          "Edit the full recorded video cleanly with intro/outro and submit the link below."}
+                      </p>
+                    </div>
+                  )}
 
                   <div>
                     <Label>Edited Long-Form Video Link (Google Drive / Frame.io / File URL)</Label>
@@ -584,7 +723,12 @@ export function MediaVideoDrawer({
                           value={video.long_thumbnail_designer_id ?? ""}
                           onChange={(e) =>
                             patchVideo(
-                              { long_thumbnail_designer_id: e.target.value || null },
+                              {
+                                long_thumbnail_designer_id: e.target.value || null,
+                                long_thumbnail_text: longThumbnailText.trim() || null,
+                                long_thumbnail_brief: longThumbnailBrief.trim() || null,
+                                long_thumbnail_due_date: longThumbnailDueDate || null,
+                              },
                               "Thumbnail designer assigned & task created in My Work"
                             )
                           }
@@ -604,6 +748,84 @@ export function MediaVideoDrawer({
                       </Badge>
                     )}
                   </div>
+
+                  {/* Thumbnail Design Brief: Manager edits, Designer reads */}
+                  {manager ? (
+                    <div className="space-y-2 rounded-lg bg-pink-50/40 p-3 dark:bg-pink-950/20">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <div className="sm:col-span-2">
+                          <Label className="text-xs">Text on Thumbnail (Headline / Arabic / Urdu)</Label>
+                          <Input
+                            placeholder="e.g. Heart Purification — Shaykh Hunain"
+                            value={longThumbnailText}
+                            onChange={(e) => setLongThumbnailText(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-xs">Thumbnail Due Date</Label>
+                          <Input
+                            type="date"
+                            value={longThumbnailDueDate}
+                            onChange={(e) => setLongThumbnailDueDate(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                        <Textarea
+                          rows={2}
+                          className="flex-1"
+                          placeholder="Design brief: colors, speaker photo link, reference style, dimensions (1280x720)..."
+                          value={longThumbnailBrief}
+                          onChange={(e) => setLongThumbnailBrief(e.target.value)}
+                        />
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          className="self-end"
+                          disabled={saving}
+                          onClick={() =>
+                            patchVideo(
+                              {
+                                long_thumbnail_text: longThumbnailText.trim() || null,
+                                long_thumbnail_brief: longThumbnailBrief.trim() || null,
+                                long_thumbnail_due_date: longThumbnailDueDate || null,
+                              },
+                              "Thumbnail brief saved"
+                            )
+                          }
+                        >
+                          Save Brief
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-pink-200 bg-pink-50/60 p-3 text-xs text-slate-700 dark:border-pink-900 dark:bg-pink-950/30 dark:text-slate-200">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-pink-900 dark:text-pink-200">
+                          Thumbnail Design Brief
+                        </span>
+                        {video.long_thumbnail_due_date && (
+                          <Badge className="bg-pink-100 text-pink-800">
+                            Due: {video.long_thumbnail_due_date}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="mt-1.5 space-y-1">
+                        <div>
+                          <strong>Text on Thumbnail:</strong>{" "}
+                          {video.long_thumbnail_text || video.title}
+                        </div>
+                        <div>
+                          <strong>Instructions / Reference:</strong>{" "}
+                          <span className="whitespace-pre-wrap">
+                            {video.long_thumbnail_brief ||
+                              video.recording_notes ||
+                              "Design a clean 16:9 YouTube thumbnail (1280×720) matching the session title & speaker above."}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   <div>
                     <Label>Long-Form Thumbnail Link (Drive / Canva / Image URL)</Label>

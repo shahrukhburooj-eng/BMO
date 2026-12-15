@@ -13,6 +13,7 @@ async function createLinkedMediaTask({
   title,
   description,
   category,
+  dueDate,
 }: {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any;
@@ -23,6 +24,7 @@ async function createLinkedMediaTask({
   title: string;
   description: string;
   category: string;
+  dueDate?: string | null;
 }) {
   const { data: defaultStatus } = await supabase
     .from("task_statuses")
@@ -46,6 +48,7 @@ async function createLinkedMediaTask({
       status_id: defaultStatus.id,
       created_by: actorId,
       owner_id: assigneeId,
+      due_date: dueDate || null,
       estimated_hours: 2,
     })
     .select("id")
@@ -177,9 +180,14 @@ export async function PATCH(
       "recording_notes",
       "long_editor_id",
       "edited_video_url",
+      "long_edit_brief",
+      "long_edit_due_date",
       "long_thumbnail_designer_id",
       "long_thumbnail_url",
       "long_thumbnail_status",
+      "long_thumbnail_text",
+      "long_thumbnail_brief",
+      "long_thumbnail_due_date",
       "censor_required",
       "censor_reviewer_id",
       "censor_status",
@@ -271,23 +279,32 @@ export async function PATCH(
       label: string;
       category: string;
       desc: string;
+      dueDate?: string | null;
       skipTaskCreate?: boolean;
     }> = [
       {
         field: "long_editor_id",
         label: "Long-Form Video Editing",
         category: "Video Editing",
-        desc: `Edit long-form video ${video.video_code}: ${video.title}.\nFootage location: ${
-          video.footage_location ?? "See Media Pipeline"
-        }\nHandover Date: ${video.handover_date ?? "—"}`,
+        dueDate: video.long_edit_due_date ?? null,
+        desc: `Edit long-form video ${video.video_code}: ${video.title} (${video.video_type}).\nSpeaker: ${
+          video.speaker_name ?? "—"
+        }\nFootage Location: ${video.footage_location ?? "See Media Pipeline"}\nHandover Date: ${
+          video.handover_date ?? "—"
+        }\nEditing Brief / Instructions:\n${
+          video.long_edit_brief ?? video.recording_notes ?? "Check Media Pipeline for details."
+        }`,
       },
       {
         field: "long_thumbnail_designer_id",
         label: "Long Video Thumbnail Design",
         category: "Thumbnail Design",
-        desc: `Design YouTube / Long-Form thumbnail for ${video.video_code}: ${video.title}.\nSpeaker: ${
+        dueDate: video.long_thumbnail_due_date ?? null,
+        desc: `Design YouTube / Long-Form thumbnail for ${video.video_code}: ${video.title} (${video.video_type}).\nSpeaker: ${
           video.speaker_name ?? "—"
-        }\nType: ${video.video_type}`,
+        }\nText on Thumbnail: ${video.long_thumbnail_text ?? video.title}\nDesign Brief / Style / References:\n${
+          video.long_thumbnail_brief ?? video.recording_notes ?? "Check Media Pipeline for details."
+        }${video.edited_video_url ? `\nEdited Video Link: ${video.edited_video_url}` : ""}`,
       },
       {
         field: "censor_reviewer_id",
@@ -329,6 +346,7 @@ export async function PATCH(
             title: `[${video.video_code}] ${item.label}: ${video.title}`,
             description: item.desc,
             category: item.category,
+            dueDate: item.dueDate ?? null,
           });
         }
 

@@ -535,6 +535,7 @@ export function MediaPipelineSection({
           video={selectedVideo}
           currentUser={currentUser}
           teamMembers={teamMembers}
+          projects={mediaProjects}
           onClose={() => setSelectedVideoId(null)}
           onUpdated={() => router.refresh()}
         />
