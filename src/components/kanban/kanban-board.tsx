@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   DndContext,
@@ -184,6 +184,9 @@ export function KanbanBoard({
 }: KanbanBoardProps) {
   const router = useRouter();
   const [tasks, setTasks] = useState(initialTasks);
+  useEffect(() => {
+    setTasks(initialTasks);
+  }, [initialTasks]);
   const [viewMode, setViewMode] = useState<"all" | "my">(defaultViewMode);
   const [projectFilter, setProjectFilter] = useState("all");
   const [assigneeFilter, setAssigneeFilter] = useState("all");

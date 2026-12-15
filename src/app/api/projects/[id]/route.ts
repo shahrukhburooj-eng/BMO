@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient, getCurrentProfile } from "@/lib/supabase/server";
+import { getCurrentProfile } from "@/lib/supabase/server";
+import { getWriteClient } from "@/lib/supabase/write-client";
 import { can } from "@/lib/permissions/rbac";
 
 export async function PATCH(
@@ -28,11 +29,12 @@ export async function PATCH(
     if (key in body) allowed[key] = body[key];
   }
 
-  const supabase = await createClient();
+  const supabase = await getWriteClient();
   const { data: project, error } = await supabase
     .from("projects")
     .update(allowed)
     .eq("id", id)
+    .eq("organization_id", profile!.organization_id)
     .select("*")
     .single();
 
@@ -63,12 +65,13 @@ export async function DELETE(
     return NextResponse.json({ error: "Admin permission required" }, { status: 403 });
   }
 
-  const supabase = await createClient();
+  const supabase = await getWriteClient();
   // Soft archive to preserve audit history
   const { error } = await supabase
     .from("projects")
     .update({ archived_at: new Date().toISOString() })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("organization_id", profile!.organization_id);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });

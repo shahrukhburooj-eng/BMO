@@ -86,6 +86,10 @@ export function CreateTaskModal({
       toast.success(`Task ${data.task.task_number} created`);
       setTitle("");
       setDescription("");
+      setStartDate("");
+      setDueDate("");
+      setPriority("normal");
+      setEstimatedHours("2");
       setAssigneeIds([]);
       setChecklistText("");
       onCreated();

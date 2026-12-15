@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient, getCurrentProfile } from "@/lib/supabase/server";
+import { getCurrentProfile } from "@/lib/supabase/server";
+import { getWriteClient } from "@/lib/supabase/write-client";
 
 export async function POST(request: Request) {
   try {
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 150);
     const storagePath = `${profile.organization_id}/${entityType}/${entityId}/${Date.now()}_${safeName}`;
 
-    const supabase = await createClient();
+    const supabase = await getWriteClient();
     const buffer = await file.arrayBuffer();
 
     const { error: uploadError } = await supabase.storage
@@ -99,7 +100,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "File path required" }, { status: 400 });
   }
 
-  const supabase = await createClient();
+  const supabase = await getWriteClient();
   const { data, error } = await supabase.storage
     .from("workspace-files")
     .createSignedUrl(path, 300);

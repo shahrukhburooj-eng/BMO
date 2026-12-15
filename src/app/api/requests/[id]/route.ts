@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient, getCurrentProfile } from "@/lib/supabase/server";
+import { getCurrentProfile } from "@/lib/supabase/server";
+import { getWriteClient } from "@/lib/supabase/write-client";
 import { can } from "@/lib/permissions/rbac";
 import { dispatchNotification } from "@/lib/notifications/dispatcher";
 
@@ -15,12 +16,13 @@ export async function PATCH(
     }
 
     const body = await request.json();
-    const supabase = await createClient();
+    const supabase = await getWriteClient();
 
     const { data: reqRecord } = await supabase
       .from("department_requests")
       .select("*")
       .eq("id", id)
+      .eq("organization_id", profile!.organization_id)
       .single();
 
     if (!reqRecord) {

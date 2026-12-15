@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient, getCurrentProfile } from "@/lib/supabase/server";
+import { getCurrentProfile } from "@/lib/supabase/server";
+import { getWriteClient } from "@/lib/supabase/write-client";
 import { dispatchNotification } from "@/lib/notifications/dispatcher";
 
 export async function POST(
@@ -19,7 +20,7 @@ export async function POST(
     return NextResponse.json({ error: "Comment cannot be empty" }, { status: 400 });
   }
 
-  const supabase = await createClient();
+  const supabase = await getWriteClient();
   const { data: comment, error } = await supabase
     .from("task_comments")
     .insert({
@@ -87,7 +88,7 @@ export async function DELETE(
   const commentId = searchParams.get("commentId");
   if (!commentId) return NextResponse.json({ error: "commentId required" }, { status: 400 });
 
-  const supabase = await createClient();
+  const supabase = await getWriteClient();
   const { error } = await supabase
     .from("task_comments")
     .update({ deleted_at: new Date().toISOString() })

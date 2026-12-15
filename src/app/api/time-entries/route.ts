@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { createClient, getCurrentProfile } from "@/lib/supabase/server";
+import { getCurrentProfile } from "@/lib/supabase/server";
+import { getWriteClient } from "@/lib/supabase/write-client";
 
 const timeEntrySchema = z.object({
   taskId: z.string().uuid(),
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
   }
 
   const d = parsed.data;
-  const supabase = await createClient();
+  const supabase = await getWriteClient();
   const { data: entry, error } = await supabase
     .from("time_entries")
     .insert({

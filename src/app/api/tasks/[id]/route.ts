@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient, getCurrentProfile } from "@/lib/supabase/server";
+import { getWriteClient } from "@/lib/supabase/write-client";
 import { can, getRoleSlug } from "@/lib/permissions/rbac";
 import { dispatchNotification } from "@/lib/notifications/dispatcher";
 
@@ -73,7 +74,19 @@ export async function PATCH(
     }
 
     const body = await request.json();
-    const supabase = await createClient();
+    const supabase = await getWriteClient();
+
+    // Verify task belongs to the user's organization
+    const { data: orgTask } = await supabase
+      .from("tasks")
+      .select("id, organization_id, created_by")
+      .eq("id", id)
+      .eq("organization_id", profile.organization_id)
+      .maybeSingle();
+
+    if (!orgTask) {
+      return NextResponse.json({ error: "Task not found" }, { status: 404 });
+    }
 
     // 1. Toggle individual assignee completion state
     if (body.action === "toggle_assignee_complete") {
@@ -293,11 +306,12 @@ export async function DELETE(
     return NextResponse.json({ error: "Admin permission required" }, { status: 403 });
   }
 
-  const supabase = await createClient();
+  const supabase = await getWriteClient();
   const { error } = await supabase
     .from("tasks")
     .update({ archived_at: new Date().toISOString() })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("organization_id", profile!.organization_id);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 

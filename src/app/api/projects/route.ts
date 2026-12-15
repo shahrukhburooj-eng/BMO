@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient, getCurrentProfile } from "@/lib/supabase/server";
+import { getWriteClient } from "@/lib/supabase/write-client";
 import { can } from "@/lib/permissions/rbac";
 import { dispatchNotification } from "@/lib/notifications/dispatcher";
 
@@ -61,7 +62,7 @@ export async function POST(request: Request) {
       "PRJ-" +
       Math.floor(1000 + Math.random() * 9000).toString();
 
-    const supabase = await createClient();
+    const supabase = await getWriteClient();
     const { data: project, error } = await supabase
       .from("projects")
       .insert({
