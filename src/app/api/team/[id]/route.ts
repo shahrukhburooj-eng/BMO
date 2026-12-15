@@ -27,6 +27,18 @@ export async function PATCH(
       updates.status = body.status;
     }
     if (body.roleId) updates.role_id = body.roleId;
+    if ("designation" in body) {
+      updates.designation = String(body.designation ?? "").trim() || null;
+    }
+    if ("departmentId" in body) {
+      updates.department_id = body.departmentId || null;
+    }
+    if (body.weeklyCapacityHours !== undefined) {
+      const hrs = Number(body.weeklyCapacityHours);
+      if (!Number.isNaN(hrs) && hrs >= 1 && hrs <= 168) {
+        updates.weekly_capacity_hours = hrs;
+      }
+    }
     if (typeof body.canCreateProjects === "boolean") {
       updates.can_create_projects = body.canCreateProjects;
     }

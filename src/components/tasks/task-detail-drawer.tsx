@@ -22,7 +22,7 @@ import {
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import type { Profile, Project, TaskStatusRecord } from "@/types/database";
-import { can, getRoleSlug } from "@/lib/permissions/rbac";
+import { can, isManagerOrAdmin } from "@/lib/permissions/rbac";
 import {
   Avatar,
   Badge,
@@ -167,10 +167,9 @@ export function TaskDetailDrawer({
   const task = isCurrentTask ? detail.task : null;
   const activeDetail = isCurrentTask ? detail : null;
   const isLoadingTask = !task || loading;
+  const canManageTask = isManagerOrAdmin(currentUser);
   const canEditTask = Boolean(
-    task &&
-      (getRoleSlug(currentUser) === "owner_admin" ||
-        task.created_by === currentUser.id)
+    task && (canManageTask || task.created_by === currentUser.id)
   );
 
   function startEditingTask() {
@@ -599,7 +598,7 @@ export function TaskDetailDrawer({
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Assigned Team Members ({task.assignees?.length ?? 0})
                 </h3>
-                {getRoleSlug(currentUser) === "owner_admin" && (
+                {canManageTask && (
                   <Button
                     type="button"
                     variant="outline"
@@ -620,7 +619,7 @@ export function TaskDetailDrawer({
                 )}
               </div>
 
-              {editingAssignees && getRoleSlug(currentUser) === "owner_admin" && (
+              {editingAssignees && canManageTask && (
                 <div className="mb-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 dark:border-indigo-900 dark:bg-indigo-950/20">
                   <div className="mb-2 text-xs font-medium text-slate-600 dark:text-slate-300">
                     Select one or more team members:

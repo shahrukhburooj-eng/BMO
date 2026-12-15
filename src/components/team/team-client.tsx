@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Copy, Mail, Phone, Trash2, UserCheck, UserPlus, UserX } from "lucide-react";
+import { Copy, Mail, Pencil, Phone, Trash2, UserCheck, UserPlus, UserX } from "lucide-react";
 import { toast } from "sonner";
 import type { Department, Profile, Role } from "@/types/database";
 import { can } from "@/lib/permissions/rbac";
@@ -38,7 +38,52 @@ export function TeamClient({
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [actionId, setActionId] = useState<string | null>(null);
+  const [editMember, setEditMember] = useState<Profile | null>(null);
+  const [editForm, setEditForm] = useState({
+    roleId: "",
+    designation: "",
+    departmentId: "",
+    weeklyCapacityHours: "40",
+  });
   const isAdmin = can(currentUser, "remove_members");
+
+  function openEditModal(m: Profile) {
+    setEditMember(m);
+    setEditForm({
+      roleId: m.role_id,
+      designation: m.designation ?? "",
+      departmentId: m.department_id ?? "",
+      weeklyCapacityHours: String(m.weekly_capacity_hours ?? 40),
+    });
+  }
+
+  async function handleSaveMemberEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editMember) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/team/${editMember.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          roleId: editForm.roleId,
+          designation: editForm.designation,
+          departmentId: editForm.departmentId || null,
+          weeklyCapacityHours: Number(editForm.weeklyCapacityHours || 40),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Failed to update member");
+        return;
+      }
+      toast.success(`Updated ${editMember.full_name}'s role & designation`);
+      setEditMember(null);
+      router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function handleToggleStatus(m: Profile) {
     const nextStatus = m.status === "active" ? "inactive" : "active";
@@ -229,7 +274,15 @@ export function TeamClient({
               </div>
 
               {isAdmin && m.id !== currentUser.id && (
-                <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={actionId === m.id}
+                    onClick={() => openEditModal(m)}
+                  >
+                    <Pencil className="h-3.5 w-3.5 text-indigo-600" /> Edit Role
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"
@@ -356,6 +409,74 @@ export function TeamClient({
             </div>
           </form>
         )}
+      </Modal>
+
+      {/* Edit Role & Designation Modal (Owner / Admin Only) */}
+      <Modal
+        open={Boolean(editMember)}
+        onClose={() => setEditMember(null)}
+        title={`Edit Member — ${editMember?.full_name ?? ""}`}
+        description="Update role leverage (e.g. Owner/Admin or Manager), designation, and weekly capacity."
+      >
+        <form onSubmit={handleSaveMemberEdit} className="space-y-4">
+          <div>
+            <Label>Role &amp; Access Level *</Label>
+            <Select
+              value={editForm.roleId}
+              onChange={(e) => setEditForm({ ...editForm, roleId: e.target.value })}
+            >
+              {roles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label>Designation</Label>
+            <Input
+              placeholder="e.g. Media Manager, Senior Graphic Designer..."
+              value={editForm.designation}
+              onChange={(e) => setEditForm({ ...editForm, designation: e.target.value })}
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <Label>Department</Label>
+              <Select
+                value={editForm.departmentId}
+                onChange={(e) => setEditForm({ ...editForm, departmentId: e.target.value })}
+              >
+                <option value="">None</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label>Weekly Capacity (Hours)</Label>
+              <Input
+                type="number"
+                min="1"
+                max="168"
+                value={editForm.weeklyCapacityHours}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, weeklyCapacityHours: e.target.value })
+                }
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setEditMember(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Saving..." : "Save Changes"}
+            </Button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

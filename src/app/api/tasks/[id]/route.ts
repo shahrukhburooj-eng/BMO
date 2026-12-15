@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, getCurrentProfile } from "@/lib/supabase/server";
 import { getWriteClient } from "@/lib/supabase/write-client";
-import { can, getRoleSlug } from "@/lib/permissions/rbac";
+import { can, isManagerOrAdmin } from "@/lib/permissions/rbac";
 import { dispatchNotification } from "@/lib/notifications/dispatcher";
 
 export async function GET(
@@ -138,11 +138,11 @@ export async function PATCH(
       return NextResponse.json({ ok: true });
     }
 
-    // 3. Reassign / update assignees (Owner / Admin only)
+    // 3. Reassign / update assignees (Owner / Admin and Manager)
     if (body.action === "update_assignees") {
-      if (getRoleSlug(profile) !== "owner_admin") {
+      if (!isManagerOrAdmin(profile)) {
         return NextResponse.json(
-          { error: "Only Owner / Admin can assign or change task assignees" },
+          { error: "Only Owner / Admin or Manager can assign or change task assignees" },
           { status: 403 }
         );
       }
@@ -195,10 +195,10 @@ export async function PATCH(
       "estimated_hours",
     ];
     const editingDetails = detailFields.some((k) => k in body);
-    if (editingDetails && getRoleSlug(profile) !== "owner_admin") {
+    if (editingDetails && !isManagerOrAdmin(profile)) {
       if (orgTask.created_by !== profile.id) {
         return NextResponse.json(
-          { error: "Only Owner/Admin or the task creator can edit task details" },
+          { error: "Only Owner/Admin, Manager, or the task creator can edit task details" },
           { status: 403 }
         );
       }
