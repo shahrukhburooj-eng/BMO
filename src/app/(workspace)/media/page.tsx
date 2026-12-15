@@ -1,15 +1,22 @@
 import { redirect } from "next/navigation";
 import { createClient, getCurrentProfile } from "@/lib/supabase/server";
 import { DivisionWorkspaceClient } from "@/components/divisions/division-workspace-client";
+import { MediaPipelineSection } from "@/components/media/media-pipeline-section";
 import type {
   Department,
+  MediaVideo,
   Profile,
   Project,
   ProjectCategory,
   TaskStatusRecord,
 } from "@/types/database";
 
-export default async function MediaPage() {
+export default async function MediaPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ videoId?: string }>;
+}) {
+  const { videoId } = await searchParams;
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");
 
@@ -21,8 +28,13 @@ export default async function MediaPage() {
     { data: categories },
     { data: departments },
     { data: team },
+    { data: videos },
   ] = await Promise.all([
-    supabase.from("projects").select("*").is("archived_at", null).order("created_at", { ascending: false }),
+    supabase
+      .from("projects")
+      .select("*")
+      .is("archived_at", null)
+      .order("created_at", { ascending: false }),
     supabase
       .from("tasks")
       .select(
@@ -34,6 +46,11 @@ export default async function MediaPage() {
     supabase.from("project_categories").select("*").eq("is_active", true).order("sort_order"),
     supabase.from("departments").select("*").eq("is_active", true).order("name"),
     supabase.from("profiles").select("*, role:roles(*)").eq("status", "active").order("full_name"),
+    supabase
+      .from("media_videos")
+      .select("*, clips:media_video_clips(*)")
+      .is("archived_at", null)
+      .order("created_at", { ascending: false }),
   ]);
 
   const mediaProjects = (allProjects ?? []).filter(
@@ -44,16 +61,28 @@ export default async function MediaPage() {
   );
 
   return (
-    <DivisionWorkspaceClient
-      division="media"
-      currentUser={profile}
-      projects={mediaProjects}
-      tasks={mediaTasks}
-      allProjects={(allProjects as Project[]) ?? []}
-      statuses={(statuses as TaskStatusRecord[]) ?? []}
-      categories={(categories as ProjectCategory[]) ?? []}
-      departments={(departments as Department[]) ?? []}
-      teamMembers={(team as Profile[]) ?? []}
-    />
+    <div className="space-y-10">
+      <MediaPipelineSection
+        currentUser={profile}
+        videos={(videos as MediaVideo[]) ?? []}
+        mediaProjects={(mediaProjects as Project[]) ?? []}
+        teamMembers={(team as Profile[]) ?? []}
+        initialVideoId={videoId ?? null}
+      />
+
+      <div className="border-t border-slate-200 pt-8 dark:border-slate-800">
+        <DivisionWorkspaceClient
+          division="media"
+          currentUser={profile}
+          projects={mediaProjects}
+          tasks={mediaTasks}
+          allProjects={(allProjects as Project[]) ?? []}
+          statuses={(statuses as TaskStatusRecord[]) ?? []}
+          categories={(categories as ProjectCategory[]) ?? []}
+          departments={(departments as Department[]) ?? []}
+          teamMembers={(team as Profile[]) ?? []}
+        />
+      </div>
+    </div>
   );
 }

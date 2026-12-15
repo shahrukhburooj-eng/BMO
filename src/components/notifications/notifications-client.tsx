@@ -60,6 +60,10 @@ export function NotificationsClient({ items, canTriggerReminders = false }: { it
       router.push(`/tasks?taskId=${n.entity_id}`);
       return;
     }
+    if (n.entity_type === "media_video" && n.entity_id) {
+      router.push(`/media?videoId=${n.entity_id}`);
+      return;
+    }
     if (n.entity_type === "project" && n.entity_id) {
       router.push(`/projects/${n.entity_id}`);
       return;

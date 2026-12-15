@@ -196,3 +196,87 @@ export interface DepartmentRequest {
   created_at: string;
   updated_at: string;
 }
+
+export type MediaVideoStage =
+  | "recording"
+  | "long_editing"
+  | "censor_review"
+  | "clipping_briefs"
+  | "reel_production"
+  | "ready_for_posting"
+  | "published";
+
+export type MediaClipStatus =
+  | "brief_ready"
+  | "editing"
+  | "manager_review"
+  | "revision_required"
+  | "approved"
+  | "ready_for_posting"
+  | "published";
+
+export interface MediaVideoClip {
+  id: string;
+  organization_id: string;
+  video_id: string;
+  clip_number: number;
+  title: string;
+  start_timestamp: string | null;
+  end_timestamp: string | null;
+  brief_notes: string | null;
+  thumbnail_text: string | null;
+  created_by: string | null;
+  editor_id: string | null;
+  designer_id: string | null;
+  publisher_id: string | null;
+  editor_task_id: string | null;
+  designer_task_id: string | null;
+  publisher_task_id: string | null;
+  clip_status: MediaClipStatus;
+  thumbnail_status: "pending" | "in_progress" | "approved";
+  edited_reel_url: string | null;
+  thumbnail_url: string | null;
+  manager_approved_by: string | null;
+  manager_approved_at: string | null;
+  manager_feedback: string | null;
+  posted_platform: string | null;
+  posted_url: string | null;
+  posted_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MediaVideo {
+  id: string;
+  organization_id: string;
+  video_code: string;
+  project_id: string | null;
+  title: string;
+  video_type: string;
+  speaker_name: string | null;
+  recording_date: string | null;
+  stage: MediaVideoStage;
+  cameraman_id: string | null;
+  video_quality: string | null;
+  audio_quality: string | null;
+  footage_location: string | null;
+  footage_editor_id: string | null;
+  recording_notes: string | null;
+  long_editor_id: string | null;
+  edited_video_url: string | null;
+  long_edit_completed_at: string | null;
+  censor_required: boolean;
+  censor_reviewer_id: string | null;
+  censor_status: "not_needed" | "pending" | "approved" | "revision_required";
+  censor_notes: string | null;
+  censored_at: string | null;
+  clipper_id: string | null;
+  publisher_id: string | null;
+  final_published_url: string | null;
+  published_at: string | null;
+  created_by: string | null;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+  clips?: MediaVideoClip[];
+}
