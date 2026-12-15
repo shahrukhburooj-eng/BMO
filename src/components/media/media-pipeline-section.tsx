@@ -83,9 +83,32 @@ export function MediaPipelineSection({
   const memberName = (id?: string | null) =>
     teamMembers.find((m) => m.id === id)?.full_name ?? "Unassigned";
 
+  // Role-scoped videos: Managers & Owner/Admin see all videos; team members see only videos assigned to them
+  const scopedVideos = useMemo(() => {
+    if (manager) return videos;
+    const uid = currentUser.id;
+    return videos.filter(
+      (v) =>
+        v.cameraman_id === uid ||
+        v.footage_editor_id === uid ||
+        v.long_editor_id === uid ||
+        v.long_thumbnail_designer_id === uid ||
+        v.censor_reviewer_id === uid ||
+        v.clipper_id === uid ||
+        v.publisher_id === uid ||
+        (v.clips ?? []).some(
+          (c) =>
+            c.editor_id === uid ||
+            c.designer_id === uid ||
+            c.publisher_id === uid ||
+            c.created_by === uid
+        )
+    );
+  }, [manager, videos, currentUser.id]);
+
   // Live Media Pipeline Analytics
   const analytics = useMemo(() => {
-    const allClips = videos.flatMap((v) => v.clips ?? []);
+    const allClips = scopedVideos.flatMap((v) => v.clips ?? []);
     const byClipper = new Map<string, number>();
     const byEditor = new Map<string, { assigned: number; approved: number }>();
     const byDesigner = new Map<string, number>();
@@ -108,12 +131,12 @@ export function MediaPipelineSection({
     }
 
     return {
-      totalVideos: videos.length,
-      inRecording: videos.filter((v) => v.stage === "recording").length,
-      inLongEdit: videos.filter((v) => v.stage === "long_editing").length,
-      inCensor: videos.filter((v) => v.stage === "censor_review").length,
-      censoredApproved: videos.filter((v) => v.censor_status === "approved").length,
-      inClipping: videos.filter((v) => v.stage === "clipping_briefs").length,
+      totalVideos: scopedVideos.length,
+      inRecording: scopedVideos.filter((v) => v.stage === "recording").length,
+      inLongEdit: scopedVideos.filter((v) => v.stage === "long_editing").length,
+      inCensor: scopedVideos.filter((v) => v.stage === "censor_review").length,
+      censoredApproved: scopedVideos.filter((v) => v.censor_status === "approved").length,
+      inClipping: scopedVideos.filter((v) => v.stage === "clipping_briefs").length,
       totalClips: allClips.length,
       clipsApproved: allClips.filter((c) =>
         ["approved", "ready_for_posting", "published"].includes(c.clip_status)
@@ -135,9 +158,9 @@ export function MediaPipelineSection({
         count,
       })),
     };
-  }, [videos, teamMembers]);
+  }, [scopedVideos, teamMembers]);
 
-  const filtered = videos.filter((v) => stageFilter === "all" || v.stage === stageFilter);
+  const filtered = scopedVideos.filter((v) => stageFilter === "all" || v.stage === stageFilter);
   const selectedVideo = videos.find((v) => v.id === selectedVideoId) ?? null;
 
   async function handleCreateVideo(e: React.FormEvent) {

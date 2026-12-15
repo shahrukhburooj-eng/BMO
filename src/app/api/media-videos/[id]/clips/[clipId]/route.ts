@@ -57,6 +57,7 @@ export async function PATCH(
       "manager_feedback",
       "posted_platform",
       "posted_url",
+      "post_caption",
     ]) {
       if (key in body) updates[key] = body[key];
     }
@@ -179,17 +180,16 @@ export async function PATCH(
       });
     }
 
-    // 3. Assign Publisher (Stage 6 Posting) -> auto-create My Work task with final video link + notify
+    // 3. Assign Publisher (Stage 6 Posting) -> auto-create My Work task with final video link + caption + notify
     if (updates.publisher_id && updates.publisher_id !== clip.publisher_id) {
       const finalLink = (updates.edited_reel_url as string) || clip.edited_reel_url || "Pending final link";
       const thumbLink = (updates.thumbnail_url as string) || clip.thumbnail_url || "Pending thumbnail link";
+      const captionText = (updates.post_caption as string) || clip.post_caption || clip.brief_notes || "Write caption before posting";
       const taskId = await syncMyWorkTask(
         String(updates.publisher_id),
         "Post Reel",
         "Posting",
-        `Ready for Posting!\nVideo: ${video.video_code} · Clip #${clip.clip_number} (${clip.title})\nFinal Reel Link: ${finalLink}\nThumbnail Link: ${thumbLink}\nCaption / Brief:\n${
-          clip.brief_notes ?? "—"
-        }`
+        `Ready for Social Media Posting!\nVideo: ${video.video_code} · Clip #${clip.clip_number} (${clip.title})\nFinal Reel Link: ${finalLink}\nThumbnail Link: ${thumbLink}\nCaption / Brief:\n${captionText}\n\nSteps: Finalize caption, publish on social media, paste live URL in Media Pipeline, and mark Published.`
       );
       if (taskId) updates.publisher_task_id = taskId;
       if (["approved", "manager_review"].includes(String(updates.clip_status ?? clip.clip_status))) {
@@ -229,6 +229,24 @@ export async function PATCH(
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+
+    // Auto-complete linked My Work publisher task when clip is marked Published
+    if (updates.clip_status === "published" && updatedClip?.publisher_task_id) {
+      const { data: doneStatus } = await supabase
+        .from("task_statuses")
+        .select("id")
+        .eq("organization_id", profile.organization_id)
+        .eq("is_completed", true)
+        .limit(1)
+        .maybeSingle();
+      if (doneStatus?.id) {
+        await supabase
+          .from("tasks")
+          .update({ status_id: doneStatus.id, completed_at: new Date().toISOString() })
+          .eq("id", updatedClip.publisher_task_id)
+          .eq("organization_id", profile.organization_id);
+      }
     }
 
     return NextResponse.json({ clip: updatedClip });

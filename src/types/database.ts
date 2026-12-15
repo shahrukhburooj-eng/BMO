@@ -242,6 +242,7 @@ export interface MediaVideoClip {
   posted_platform: string | null;
   posted_url: string | null;
   posted_at: string | null;
+  post_caption?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -261,10 +262,14 @@ export interface MediaVideo {
   audio_quality: string | null;
   footage_location: string | null;
   footage_editor_id: string | null;
+  handover_date?: string | null;
   recording_notes: string | null;
   long_editor_id: string | null;
   edited_video_url: string | null;
   long_edit_completed_at: string | null;
+  long_thumbnail_designer_id?: string | null;
+  long_thumbnail_url?: string | null;
+  long_thumbnail_status?: "pending" | "in_progress" | "approved";
   censor_required: boolean;
   censor_reviewer_id: string | null;
   censor_status: "not_needed" | "pending" | "approved" | "revision_required";
@@ -272,6 +277,8 @@ export interface MediaVideo {
   censored_at: string | null;
   clipper_id: string | null;
   publisher_id: string | null;
+  long_publisher_task_id?: string | null;
+  post_caption?: string | null;
   final_published_url: string | null;
   published_at: string | null;
   created_by: string | null;
