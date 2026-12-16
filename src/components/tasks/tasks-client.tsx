@@ -42,17 +42,61 @@ export function TasksClient({
   const [statusFilter, setStatusFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [assigneeFilter, setAssigneeFilter] = useState("all");
+  const [dueFilter, setDueFilter] = useState("all");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
   const [sortBy, setSortBy] = useState<"due_date" | "created_at" | "priority">("due_date");
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(initialTaskId);
 
   const priorityRank: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 
+  // Local YYYY-MM-DD helpers for accurate Pakistan/browser timezone comparison
+  function toLocalDateStr(offsetDays = 0) {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() + offsetDays);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  const todayStr = toLocalDateStr(0);
+  const tomorrowStr = toLocalDateStr(1);
+  const dayAfterStr = toLocalDateStr(2);
+  const in3DaysStr = toLocalDateStr(3);
+  const in7DaysStr = toLocalDateStr(7);
+
+  function getRelativeDueBadge(dueDate?: string | null, isTerminal?: boolean) {
+    if (!dueDate || isTerminal) return null;
+    if (dueDate < todayStr) return { text: "Overdue", cls: "text-rose-600" };
+    if (dueDate === todayStr) return { text: "Today", cls: "text-amber-600 font-semibold" };
+    if (dueDate === tomorrowStr) return { text: "Tomorrow", cls: "text-indigo-600 font-medium" };
+    if (dueDate === dayAfterStr) return { text: "In 2 days", cls: "text-sky-600 font-medium" };
+    return null;
+  }
+
   const filtered = initialTasks
     .filter((t) => {
       if (projectFilter !== "all" && t.project_id !== projectFilter) return false;
       if (statusFilter !== "all" && t.status_id !== statusFilter) return false;
       if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
+      if (dueFilter !== "all") {
+        const d = t.due_date as string | null;
+        if (dueFilter === "no_date" && d) return false;
+        if (dueFilter === "overdue" && !isOverdue(d, t.status?.is_terminal)) return false;
+        if (dueFilter === "today" && d !== todayStr) return false;
+        if (dueFilter === "tomorrow" && d !== tomorrowStr) return false;
+        if (dueFilter === "day_after" && d !== dayAfterStr) return false;
+        if (dueFilter === "next_3" && (!d || d < todayStr || d > in3DaysStr)) return false;
+        if (dueFilter === "next_7" && (!d || d < todayStr || d > in7DaysStr)) return false;
+        if (dueFilter === "custom") {
+          if (!d) return false;
+          if (customFrom && d < customFrom) return false;
+          if (customTo && d > customTo) return false;
+        }
+      }
       if (
         assigneeFilter !== "all" &&
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -142,7 +186,7 @@ export function TasksClient({
             <option value="created_at">Sort: Newest</option>
           </Select>
         </div>
-        <div className="mt-2 flex items-center gap-3">
+        <div className="mt-2 flex flex-wrap items-center gap-3">
           <Select
             className="w-40"
             value={priorityFilter}
@@ -154,6 +198,40 @@ export function TasksClient({
             <option value="normal">Normal</option>
             <option value="low">Low</option>
           </Select>
+          <Select
+            className="w-52"
+            value={dueFilter}
+            onChange={(e) => setDueFilter(e.target.value)}
+          >
+            <option value="all">All Due Dates</option>
+            <option value="overdue">Overdue</option>
+            <option value="today">Due Today</option>
+            <option value="tomorrow">Due Tomorrow</option>
+            <option value="day_after">Day After Tomorrow (+2d)</option>
+            <option value="next_3">Next 3 Days</option>
+            <option value="next_7">Next 7 Days (This Week)</option>
+            <option value="custom">Custom Date / Range</option>
+            <option value="no_date">No Due Date</option>
+          </Select>
+          {dueFilter === "custom" && (
+            <div className="flex items-center gap-2">
+              <Input
+                type="date"
+                className="w-36"
+                value={customFrom}
+                onChange={(e) => setCustomFrom(e.target.value)}
+                title="From date"
+              />
+              <span className="text-xs text-slate-400">to</span>
+              <Input
+                type="date"
+                className="w-36"
+                value={customTo}
+                onChange={(e) => setCustomTo(e.target.value)}
+                title="To date"
+              />
+            </div>
+          )}
           <span className="text-xs text-slate-500">
             Showing <strong>{filtered.length}</strong> of {initialTasks.length} tasks
           </span>
@@ -228,7 +306,7 @@ export function TasksClient({
                       </Badge>
                     </td>
                     <td className="px-4 py-3 text-xs">
-                      <span
+                      <div
                         className={
                           overdue
                             ? "inline-flex items-center gap-1 font-semibold text-rose-600"
@@ -237,7 +315,13 @@ export function TasksClient({
                       >
                         {overdue && <AlertCircle className="h-3.5 w-3.5" />}
                         {formatDate(t.due_date)}
-                      </span>
+                      </div>
+                      {(() => {
+                        const rel = getRelativeDueBadge(t.due_date, t.status?.is_terminal);
+                        return rel ? (
+                          <div className={`text-[10px] ${rel.cls}`}>{rel.text}</div>
+                        ) : null;
+                      })()}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-500">
                       {t.actual_hours}h / {t.estimated_hours}h
