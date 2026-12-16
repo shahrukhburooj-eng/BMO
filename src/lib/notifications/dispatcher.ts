@@ -24,16 +24,6 @@ export interface NotificationPayload {
   meta?: Record<string, string>;
 }
 
-export interface NotificationProvider {
-  name: string;
-  send(args: {
-    toEmail?: string | null;
-    toWhatsApp?: string | null;
-    callmebotApiKey?: string | null;
-    payload: NotificationPayload;
-  }): Promise<boolean>;
-}
-
 function getAppUrl() {
   return (process.env.NEXT_PUBLIC_APP_URL ?? "https://bmo-psi.vercel.app").replace(/\/$/, "");
 }
@@ -61,7 +51,6 @@ export function normalizeWhatsAppPhone(raw: string | null | undefined): string {
   if (clean.startsWith("00")) {
     clean = clean.slice(2);
   } else if (clean.length === 11 && clean.startsWith("03")) {
-    // Auto-convert local Pakistani mobile format (03XXXXXXXXX -> 923XXXXXXXXX)
     clean = "92" + clean.slice(1);
   }
   return clean;
@@ -91,7 +80,6 @@ export async function sendEmailDirect({
   subject: string;
   html: string;
 }): Promise<{ ok: boolean; provider?: string; error?: string }> {
-  // 1. Primary: Free Gmail / SMTP (works for ALL team emails, no domain DNS needed)
   const smtp = getSmtpTransporter();
   if (smtp) {
     try {
@@ -103,15 +91,14 @@ export async function sendEmailDirect({
         subject,
         html,
       });
-      return { ok: true, provider: "gmail_smtp" };
+      return { ok: true, provider: "smtp" };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "SMTP send failed";
       console.error("[SMTP] Email failed:", msg);
-      return { ok: false, provider: "gmail_smtp", error: msg };
+      return { ok: false, provider: "smtp", error: msg };
     }
   }
 
-  // 2. Fallback: Resend (if configured)
   const apiKey = process.env.RESEND_API_KEY;
   if (apiKey) {
     try {
@@ -141,157 +128,122 @@ export async function sendEmailDirect({
   };
 }
 
-export async function sendWhatsAppDirect({
-  toWhatsApp,
-  callmebotApiKey,
+export async function sendGoogleChatDirect({
   title,
   body,
-  type = "task_assigned",
+  recipientNames,
+  href,
 }: {
-  toWhatsApp: string;
-  callmebotApiKey?: string | null;
   title: string;
   body: string;
-  type?: NotificationPayload["type"];
-}): Promise<{ ok: boolean; provider?: string; error?: string }> {
-  const cleanPhone = normalizeWhatsAppPhone(toWhatsApp);
-  if (!cleanPhone) {
-    return { ok: false, error: "Invalid phone / WhatsApp number" };
-  }
-
-  // 1. Primary: 100% Free CallMeBot WhatsApp API (per-user free API key)
-  const cbKey = callmebotApiKey?.trim();
-  if (cbKey) {
-    try {
-      const message = `*${title}*\n\n${body}\n\nOpen: ${getAppUrl()}/my-work`;
-      const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(
-        cleanPhone
-      )}&text=${encodeURIComponent(message)}&apikey=${encodeURIComponent(cbKey)}`;
-      const res = await fetch(url, { method: "GET", cache: "no-store" });
-      const text = await res.text();
-      if (!res.ok || text.toLowerCase().includes("error")) {
-        console.error("[CallMeBot] WhatsApp failed:", text);
-        return { ok: false, provider: "callmebot", error: text.slice(0, 180) };
-      }
-      return { ok: true, provider: "callmebot" };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "CallMeBot request failed";
-      console.error("[CallMeBot] WhatsApp error:", msg);
-      return { ok: false, provider: "callmebot", error: msg };
-    }
-  }
-
-  // 2. Fallback: Meta WhatsApp Cloud API (if enabled)
-  if (process.env.WHATSAPP_ENABLED === "true") {
-    const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-    const token = process.env.WHATSAPP_ACCESS_TOKEN;
-    if (!phoneId || !token) {
-      return { ok: false, provider: "meta", error: "Meta WhatsApp credentials incomplete" };
-    }
-
-    const version = process.env.WHATSAPP_API_VERSION ?? "v21.0";
-    const templateMap: Record<string, string | undefined> = {
-      task_assigned: process.env.WHATSAPP_TEMPLATE_TASK_ASSIGNED,
-      task_reassigned: process.env.WHATSAPP_TEMPLATE_TASK_ASSIGNED,
-      deadline_approaching: process.env.WHATSAPP_TEMPLATE_DEADLINE_REMINDER,
-      task_overdue: process.env.WHATSAPP_TEMPLATE_TASK_OVERDUE,
+  recipientNames?: string[];
+  href?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const webhookUrl = process.env.GOOGLE_CHAT_WEBHOOK_URL?.trim();
+  if (!webhookUrl) {
+    return {
+      ok: false,
+      error: "Add GOOGLE_CHAT_WEBHOOK_URL in Vercel Environment Variables first.",
     };
-    const templateName = templateMap[type];
-
-    try {
-      const reqBody = templateName
-        ? {
-            messaging_product: "whatsapp",
-            to: cleanPhone,
-            type: "template",
-            template: {
-              name: templateName,
-              language: { code: "en" },
-              components: [
-                {
-                  type: "body",
-                  parameters: [
-                    { type: "text", text: title.slice(0, 120) },
-                    { type: "text", text: body.slice(0, 240) },
-                  ],
-                },
-              ],
-            },
-          }
-        : {
-            messaging_product: "whatsapp",
-            to: cleanPhone,
-            type: "text",
-            text: { body: `${title}\n\n${body}` },
-          };
-
-      const res = await fetch(
-        `https://graph.facebook.com/${version}/${phoneId}/messages`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(reqBody),
-        }
-      );
-      if (!res.ok) {
-        const errText = await res.text();
-        return { ok: false, provider: "meta", error: errText.slice(0, 180) };
-      }
-      return { ok: true, provider: "meta" };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Meta WhatsApp failed";
-      return { ok: false, provider: "meta", error: msg };
-    }
   }
 
-  return {
-    ok: false,
-    error: "No CallMeBot API key saved on this profile (and Meta WhatsApp is not enabled).",
-  };
+  const recipientsLine =
+    recipientNames && recipientNames.length > 0
+      ? `*For:* ${recipientNames.join(", ")}\n`
+      : "";
+  const linkLine = href ? `\n<${href}|Open in Burooj Workspace>` : "";
+
+  try {
+    const res = await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json; charset=UTF-8" },
+      body: JSON.stringify({
+        text: `*${title}*\n${recipientsLine}${body}${linkLine}`,
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      console.error("[Google Chat] Webhook failed:", errText);
+      return { ok: false, error: errText.slice(0, 180) };
+    }
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Google Chat request failed";
+    console.error("[Google Chat] Webhook error:", msg);
+    return { ok: false, error: msg };
+  }
 }
 
-const emailProvider: NotificationProvider = {
-  name: "email",
-  async send({ toEmail, payload }) {
-    if (!toEmail) return false;
-    const href = getTargetHref(payload);
-    const result = await sendEmailDirect({
-      toEmail,
-      subject: `[Burooj Workspace] ${payload.title}`,
-      html: `
-        <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
-          <h2 style="color:#4f46e5;margin:0 0 12px;">${payload.title}</h2>
-          <p style="color:#334155;line-height:1.6;white-space:pre-line;">${payload.body}</p>
-          <p style="margin-top:20px;">
-            <a href="${href}"
-               style="display:inline-block;background:#4f46e5;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">
-              Open in Burooj Workspace
-            </a>
-          </p>
-        </div>
-      `,
-    });
-    return result.ok;
-  },
-};
+async function sendMetaWhatsApp({
+  toWhatsApp,
+  title,
+  body,
+  type,
+}: {
+  toWhatsApp: string;
+  title: string;
+  body: string;
+  type: NotificationPayload["type"];
+}): Promise<boolean> {
+  if (process.env.WHATSAPP_ENABLED !== "true") return false;
+  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const token = process.env.WHATSAPP_ACCESS_TOKEN;
+  const cleanPhone = normalizeWhatsAppPhone(toWhatsApp);
+  if (!phoneId || !token || !cleanPhone) return false;
 
-const whatsappProvider: NotificationProvider = {
-  name: "whatsapp",
-  async send({ toWhatsApp, callmebotApiKey, payload }) {
-    if (!toWhatsApp) return false;
-    const result = await sendWhatsAppDirect({
-      toWhatsApp,
-      callmebotApiKey,
-      title: payload.title,
-      body: payload.body,
-      type: payload.type,
-    });
-    return result.ok;
-  },
-};
+  const version = process.env.WHATSAPP_API_VERSION ?? "v21.0";
+  const templateMap: Record<string, string | undefined> = {
+    task_assigned: process.env.WHATSAPP_TEMPLATE_TASK_ASSIGNED,
+    task_reassigned: process.env.WHATSAPP_TEMPLATE_TASK_ASSIGNED,
+    deadline_approaching: process.env.WHATSAPP_TEMPLATE_DEADLINE_REMINDER,
+    task_overdue: process.env.WHATSAPP_TEMPLATE_TASK_OVERDUE,
+  };
+  const templateName = templateMap[type];
+
+  try {
+    const reqBody = templateName
+      ? {
+          messaging_product: "whatsapp",
+          to: cleanPhone,
+          type: "template",
+          template: {
+            name: templateName,
+            language: { code: "en" },
+            components: [
+              {
+                type: "body",
+                parameters: [
+                  { type: "text", text: title.slice(0, 120) },
+                  { type: "text", text: body.slice(0, 240) },
+                ],
+              },
+            ],
+          },
+        }
+      : {
+          messaging_product: "whatsapp",
+          to: cleanPhone,
+          type: "text",
+          text: { body: `${title}\n\n${body}` },
+        };
+
+    const res = await fetch(
+      `https://graph.facebook.com/${version}/${phoneId}/messages`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(reqBody),
+      }
+    );
+    return res.ok;
+  } catch (err) {
+    console.error("[WhatsApp] Notification failed:", err);
+    return false;
+  }
+}
 
 export async function dispatchNotification(payload: NotificationPayload) {
   const uniqueIds = Array.from(new Set(payload.userIds.filter(Boolean)));
@@ -300,18 +252,21 @@ export async function dispatchNotification(payload: NotificationPayload) {
   const admin = createAdminClient();
   const { data: users } = await admin
     .from("profiles")
-    .select("id, email, phone, whatsapp_number, callmebot_apikey, notification_preferences(*)")
+    .select("id, full_name, email, phone, whatsapp_number, notification_preferences(*)")
     .in("id", uniqueIds)
     .eq("status", "active");
 
   if (!users?.length) return;
 
+  const href = getTargetHref(payload);
+  const recipientNames: string[] = [];
+
   for (const user of users as Array<{
     id: string;
+    full_name: string;
     email: string;
     phone: string | null;
     whatsapp_number: string | null;
-    callmebot_apikey: string | null;
     notification_preferences?: Array<{
       in_app_enabled: boolean;
       email_enabled: boolean;
@@ -323,25 +278,42 @@ export async function dispatchNotification(payload: NotificationPayload) {
     const eventEnabled = prefs?.events?.[payload.type] ?? true;
     if (!eventEnabled) continue;
 
+    recipientNames.push(user.full_name);
+
     const channelsSent: Record<string, boolean> = {
       in_app: prefs?.in_app_enabled ?? true,
       email: false,
       whatsapp: false,
+      google_chat: false,
     };
 
     if (prefs?.email_enabled ?? true) {
-      channelsSent.email = await emailProvider.send({
+      const emailRes = await sendEmailDirect({
         toEmail: user.email,
-        payload,
+        subject: `[Burooj Workspace] ${payload.title}`,
+        html: `
+          <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+            <h2 style="color:#4f46e5;margin:0 0 12px;">${payload.title}</h2>
+            <p style="color:#334155;line-height:1.6;white-space:pre-line;">${payload.body}</p>
+            <p style="margin-top:20px;">
+              <a href="${href}"
+                 style="display:inline-block;background:#4f46e5;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">
+                Open in Burooj Workspace
+              </a>
+            </p>
+          </div>
+        `,
       });
+      channelsSent.email = emailRes.ok;
     }
 
     const targetWhatsApp = user.whatsapp_number || user.phone;
     if ((prefs?.whatsapp_enabled ?? true) && targetWhatsApp) {
-      channelsSent.whatsapp = await whatsappProvider.send({
+      channelsSent.whatsapp = await sendMetaWhatsApp({
         toWhatsApp: targetWhatsApp,
-        callmebotApiKey: user.callmebot_apikey,
-        payload,
+        title: payload.title,
+        body: payload.body,
+        type: payload.type,
       });
     }
 
@@ -357,6 +329,16 @@ export async function dispatchNotification(payload: NotificationPayload) {
         channels_sent: channelsSent,
       });
     }
+  }
+
+  // Post once to official Google Chat Space webhook (if configured)
+  if (recipientNames.length > 0 && process.env.GOOGLE_CHAT_WEBHOOK_URL) {
+    await sendGoogleChatDirect({
+      title: payload.title,
+      body: payload.body,
+      recipientNames,
+      href,
+    });
   }
 }
 

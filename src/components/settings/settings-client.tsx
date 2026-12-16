@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Mail, MessageCircle, Save } from "lucide-react";
+import { Mail, MessageSquare, Save } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import type { Profile } from "@/types/database";
@@ -16,6 +16,7 @@ interface SettingsClientProps {
   integrations: {
     smtpConfigured: boolean;
     smtpUser: string | null;
+    googleChatConfigured: boolean;
     resendConfigured: boolean;
     whatsappEnabled: boolean;
   };
@@ -30,14 +31,13 @@ export function SettingsClient({
   const [fullName, setFullName] = useState(profile.full_name);
   const [phone, setPhone] = useState(profile.phone ?? "");
   const [whatsapp, setWhatsapp] = useState(profile.whatsapp_number ?? "");
-  const [callmebotKey, setCallmebotKey] = useState(profile.callmebot_apikey ?? "");
   const [designation, setDesignation] = useState(profile.designation ?? "");
 
   const [inApp, setInApp] = useState<boolean>(prefs?.in_app_enabled ?? true);
   const [emailEnabled, setEmailEnabled] = useState<boolean>(prefs?.email_enabled ?? true);
-  const [waEnabled, setWaEnabled] = useState<boolean>(prefs?.whatsapp_enabled ?? true);
+  const [waEnabled, setWaEnabled] = useState<boolean>(prefs?.whatsapp_enabled ?? false);
   const [saving, setSaving] = useState(false);
-  const [testingChannel, setTestingChannel] = useState<"email" | "whatsapp" | null>(null);
+  const [testingChannel, setTestingChannel] = useState<"email" | "google_chat" | null>(null);
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -50,7 +50,6 @@ export function SettingsClient({
           full_name: fullName.trim(),
           phone: phone.trim() || null,
           whatsapp_number: whatsapp.trim() || null,
-          callmebot_apikey: callmebotKey.trim() || null,
           designation: designation.trim() || null,
         })
         .eq("id", profile.id);
@@ -74,7 +73,7 @@ export function SettingsClient({
     }
   }
 
-  async function sendTest(channel: "email" | "whatsapp") {
+  async function sendTest(channel: "email" | "google_chat") {
     setTestingChannel(channel);
     try {
       const res = await fetch("/api/notifications/test", {
@@ -83,16 +82,14 @@ export function SettingsClient({
         body: JSON.stringify({
           channel,
           email: profile.email,
-          whatsappNumber: whatsapp.trim() || phone.trim(),
-          callmebotApiKey: callmebotKey.trim(),
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.error ?? `Test ${channel} failed`);
+        toast.error(data.error ?? "Test failed");
         return;
       }
-      toast.success(data.message ?? `Test ${channel} sent!`);
+      toast.success(data.message ?? "Test alert sent!");
     } finally {
       setTestingChannel(null);
     }
@@ -103,7 +100,7 @@ export function SettingsClient({
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
         <p className="text-sm text-slate-500">
-          Manage your profile, free Email &amp; WhatsApp alerts, and workspace integrations.
+          Manage your profile, Email &amp; Google Chat alerts, and workspace integrations.
         </p>
       </div>
 
@@ -127,25 +124,9 @@ export function SettingsClient({
               <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="03XXXXXXXXX or +92 300 0000000" />
             </div>
             <div>
-              <Label>WhatsApp Number (for task alerts)</Label>
+              <Label>WhatsApp Number</Label>
               <Input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="03XXXXXXXXX or +92 300 0000000" />
             </div>
-          </div>
-
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-2 dark:border-emerald-900 dark:bg-emerald-950/20">
-            <Label>CallMeBot Free WhatsApp API Key (Optional — 100% Free Alerts)</Label>
-            <Input
-              value={callmebotKey}
-              onChange={(e) => setCallmebotKey(e.target.value)}
-              placeholder="Paste your 6-7 digit CallMeBot API key (e.g. 1234567)"
-            />
-            <p className="text-xs text-slate-600 dark:text-slate-300">
-              <strong>30-second setup:</strong> Save <strong>+34 644 71 98 18</strong> (CallMeBot) on your phone, send{" "}
-              <code className="rounded bg-white px-1 py-0.5 text-[11px] dark:bg-slate-800">
-                I allow callmebot to send me messages
-              </code>{" "}
-              on WhatsApp, and paste the API key it replies with above.
-            </p>
           </div>
 
           <div className="space-y-2 border-t border-slate-100 pt-4 dark:border-slate-800">
@@ -158,11 +139,11 @@ export function SettingsClient({
             </label>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={emailEnabled} onChange={(e) => setEmailEnabled(e.target.checked)} />
-              <span>Email Notifications (Gmail Free SMTP / Resend)</span>
+              <span>Email Notifications (Brevo / SMTP)</span>
             </label>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={waEnabled} onChange={(e) => setWaEnabled(e.target.checked)} />
-              <span>WhatsApp Notifications (CallMeBot Free API)</span>
+              <span>Official Meta WhatsApp Cloud API (Optional — future)</span>
             </label>
           </div>
 
@@ -184,10 +165,10 @@ export function SettingsClient({
               type="button"
               variant="outline"
               disabled={testingChannel !== null}
-              onClick={() => sendTest("whatsapp")}
+              onClick={() => sendTest("google_chat")}
             >
-              <MessageCircle className="h-4 w-4 text-emerald-600" />
-              {testingChannel === "whatsapp" ? "Sending..." : "Send Test WhatsApp"}
+              <MessageSquare className="h-4 w-4 text-emerald-600" />
+              {testingChannel === "google_chat" ? "Sending..." : "Send Test Google Chat"}
             </Button>
           </div>
         </form>
@@ -199,11 +180,11 @@ export function SettingsClient({
           <div className="space-y-3 text-sm">
             <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3 dark:border-slate-800">
               <div>
-                <div className="font-medium">Gmail Free SMTP Email</div>
+                <div className="font-medium">SMTP Email Service (Brevo / Gmail)</div>
                 <div className="text-xs text-slate-500">
                   {integrations.smtpConfigured
-                    ? `Sending from ${integrations.smtpUser}`
-                    : "Add SMTP_USER & SMTP_PASS (Google App Password) in Vercel Environment Variables"}
+                    ? `Sending via ${integrations.smtpUser}`
+                    : "Add SMTP_HOST, SMTP_PORT, SMTP_USER & SMTP_PASS in Vercel Environment Variables"}
                 </div>
               </div>
               <Badge
@@ -219,29 +200,39 @@ export function SettingsClient({
 
             <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3 dark:border-slate-800">
               <div>
-                <div className="font-medium">CallMeBot Free WhatsApp Alerts</div>
+                <div className="font-medium">Google Chat Alerts (Official Webhook)</div>
                 <div className="text-xs text-slate-500">
-                  100% free per-member WhatsApp alerts (set each member&apos;s API key in Settings or Team Members → Edit)
-                </div>
-              </div>
-              <Badge className="bg-emerald-50 text-emerald-700">Ready</Badge>
-            </div>
-
-            <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3 dark:border-slate-800">
-              <div>
-                <div className="font-medium">Resend Email (Optional Fallback)</div>
-                <div className="text-xs text-slate-500">
-                  Configured via RESEND_API_KEY &amp; RESEND_FROM_EMAIL
+                  {integrations.googleChatConfigured
+                    ? "Connected to your Google Chat Space (free & official)"
+                    : "Add GOOGLE_CHAT_WEBHOOK_URL in Vercel Environment Variables"}
                 </div>
               </div>
               <Badge
                 className={
-                  integrations.resendConfigured
+                  integrations.googleChatConfigured
+                    ? "bg-emerald-50 text-emerald-700"
+                    : "bg-amber-50 text-amber-700"
+                }
+              >
+                {integrations.googleChatConfigured ? "Connected" : "Setup Needed"}
+              </Badge>
+            </div>
+
+            <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+              <div>
+                <div className="font-medium">Official Meta WhatsApp Cloud API (Optional)</div>
+                <div className="text-xs text-slate-500">
+                  Configured via WHATSAPP_ENABLED, WHATSAPP_PHONE_NUMBER_ID &amp; WHATSAPP_ACCESS_TOKEN
+                </div>
+              </div>
+              <Badge
+                className={
+                  integrations.whatsappEnabled
                     ? "bg-emerald-50 text-emerald-700"
                     : "bg-slate-100 text-slate-600 dark:bg-slate-800"
                 }
               >
-                {integrations.resendConfigured ? "Connected" : "Optional"}
+                {integrations.whatsappEnabled ? "Enabled" : "Optional"}
               </Badge>
             </div>
 

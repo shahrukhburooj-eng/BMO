@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentProfile } from "@/lib/supabase/server";
-import { sendEmailDirect, sendWhatsAppDirect } from "@/lib/notifications/dispatcher";
+import { sendEmailDirect, sendGoogleChatDirect } from "@/lib/notifications/dispatcher";
 
 export async function POST(request: Request) {
   try {
@@ -10,7 +10,7 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const channel = body.channel === "whatsapp" ? "whatsapp" : "email";
+    const channel = body.channel === "google_chat" ? "google_chat" : "email";
 
     if (channel === "email") {
       const toEmail = String(body.email ?? profile.email ?? "").trim();
@@ -38,39 +38,26 @@ export async function POST(request: Request) {
       }
       return NextResponse.json({
         ok: true,
-        message: `Test email sent to ${toEmail} via ${res.provider}`,
+        message: `Test email sent to ${toEmail}!`,
       });
     }
 
-    const phone = String(
-      body.whatsappNumber ?? profile.whatsapp_number ?? profile.phone ?? ""
-    ).trim();
-    const apiKey = String(body.callmebotApiKey ?? profile.callmebot_apikey ?? "").trim();
-
-    if (!phone) {
-      return NextResponse.json(
-        { error: "Save your WhatsApp number first (e.g. 03XXXXXXXXX or +923XXXXXXXXX)" },
-        { status: 400 }
-      );
-    }
-
-    const res = await sendWhatsAppDirect({
-      toWhatsApp: phone,
-      callmebotApiKey: apiKey || null,
-      title: "Burooj Workspace — WhatsApp Test",
-      body: `Assalamu Alaikum ${profile.full_name}! Your free WhatsApp task alerts are now active.`,
+    const res = await sendGoogleChatDirect({
+      title: "Burooj Workspace — Google Chat Connected!",
+      body: `Assalamu Alaikum! Test alert triggered by ${profile.full_name}. Task assignments, Media Pipeline updates, and deadline reminders will appear here automatically.`,
+      href: `${(process.env.NEXT_PUBLIC_APP_URL ?? "https://bmo-psi.vercel.app").replace(/\/$/, "")}/dashboard`,
     });
 
     if (!res.ok) {
       return NextResponse.json(
-        { error: res.error ?? "Test WhatsApp failed" },
+        { error: res.error ?? "Google Chat test failed" },
         { status: 400 }
       );
     }
 
     return NextResponse.json({
       ok: true,
-      message: `Test WhatsApp sent to ${phone} via ${res.provider}`,
+      message: "Test message sent to your Google Chat Space!",
     });
   } catch (err) {
     console.error("Notification test error:", err);

@@ -36,9 +36,6 @@ export async function PATCH(
     if ("whatsappNumber" in body) {
       updates.whatsapp_number = String(body.whatsappNumber ?? "").trim() || null;
     }
-    if ("callmebotApiKey" in body) {
-      updates.callmebot_apikey = String(body.callmebotApiKey ?? "").trim() || null;
-    }
     if (body.weeklyCapacityHours !== undefined) {
       const hrs = Number(body.weeklyCapacityHours);
       if (!Number.isNaN(hrs) && hrs >= 1 && hrs <= 168) {

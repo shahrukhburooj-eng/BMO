@@ -20,6 +20,7 @@ export default async function SettingsPage() {
       integrations={{
         smtpConfigured: Boolean(process.env.SMTP_USER && process.env.SMTP_PASS),
         smtpUser: process.env.SMTP_USER ?? null,
+        googleChatConfigured: Boolean(process.env.GOOGLE_CHAT_WEBHOOK_URL),
         resendConfigured: Boolean(process.env.RESEND_API_KEY),
         whatsappEnabled: process.env.WHATSAPP_ENABLED === "true",
       }}
