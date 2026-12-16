@@ -1,17 +1,50 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Bell, CheckCheck, Clock } from "lucide-react";
 import { toast } from "sonner";
-import { createClient } from "@/lib/supabase/client";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 import { formatDateTime } from "@/lib/utils";
 
+function broadcastUnread(unreadCount: number) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("burooj:notifications-read", { detail: { unreadCount } })
+    );
+  }
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function NotificationsClient({ items, canTriggerReminders = false }: { items: any[]; canTriggerReminders?: boolean }) {
+export function NotificationsClient({ items: initialItems, canTriggerReminders = false }: { items: any[]; canTriggerReminders?: boolean }) {
   const router = useRouter();
+  const [items, setItems] = useState(initialItems);
   const [checking, setChecking] = useState(false);
+
+  useEffect(() => {
+    setItems(initialItems);
+  }, [initialItems]);
+
+  // Automatically clear unread badge when the user opens the Notifications tab
+  useEffect(() => {
+    const hasUnread = initialItems.some((n) => !n.read_at);
+    if (!hasUnread) {
+      broadcastUnread(0);
+      return;
+    }
+    fetch("/api/notifications/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ all: true }),
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        broadcastUnread(d.unreadCount ?? 0);
+        const now = new Date().toISOString();
+        setItems((prev) => prev.map((n) => (n.read_at ? n : { ...n, read_at: now })));
+      })
+      .catch(() => {});
+  }, [initialItems]);
 
   async function handleCheckReminders() {
     setChecking(true);
@@ -35,25 +68,33 @@ export function NotificationsClient({ items, canTriggerReminders = false }: { it
   }
 
   async function markRead(id?: string) {
-    const supabase = createClient();
+    const res = await fetch("/api/notifications/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(id ? { id } : { all: true }),
+    });
+    const data = await res.json().catch(() => ({}));
     const now = new Date().toISOString();
     if (id) {
-      await supabase.from("notifications").update({ read_at: now }).eq("id", id);
+      setItems((prev) => prev.map((n) => (n.id === id ? { ...n, read_at: now } : n)));
     } else {
-      await supabase.from("notifications").update({ read_at: now }).is("read_at", null);
+      setItems((prev) => prev.map((n) => ({ ...n, read_at: n.read_at ?? now })));
       toast.success("All notifications marked as read");
     }
+    broadcastUnread(data.unreadCount ?? 0);
     router.refresh();
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   async function handleOpenNotification(n: any) {
     if (!n.read_at) {
-      const supabase = createClient();
-      await supabase
-        .from("notifications")
-        .update({ read_at: new Date().toISOString() })
-        .eq("id", n.id);
+      const res = await fetch("/api/notifications/read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: n.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      broadcastUnread(data.unreadCount ?? 0);
     }
 
     if (n.entity_type === "task" && n.entity_id) {

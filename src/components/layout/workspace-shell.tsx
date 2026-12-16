@@ -66,6 +66,18 @@ export function WorkspaceShell({
     setLiveUnread(unreadNotifications);
   }, [unreadNotifications]);
 
+  // Listen for instant unread count updates when notifications are viewed/read
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const count = (e as CustomEvent<{ unreadCount?: number }>).detail?.unreadCount;
+      if (typeof count === "number") {
+        setLiveUnread(count);
+      }
+    };
+    window.addEventListener("burooj:notifications-read", handler);
+    return () => window.removeEventListener("burooj:notifications-read", handler);
+  }, []);
+
   // Persistent live timer synced across all pages and task drawer
   useEffect(() => {
     const sync = (t: ActiveTimer | null) => {
