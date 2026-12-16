@@ -281,26 +281,61 @@ export async function PATCH(
       .map((a) => a.user_id)
       .filter((uid) => uid !== profile.id);
 
-    if (statusSlug === "revision_required" && assigneeIds.length) {
-      await dispatchNotification({
-        organizationId: profile.organization_id,
-        userIds: assigneeIds,
-        type: "revision_requested",
-        title: `Revision Requested: ${updatedTask.task_number}`,
-        body: `${profile.full_name} requested revisions on "${updatedTask.title}".`,
-        entityType: "task",
-        entityId: id,
-      });
-    } else if (statusSlug === "completed" && assigneeIds.length) {
-      await dispatchNotification({
-        organizationId: profile.organization_id,
-        userIds: assigneeIds,
-        type: "task_approved",
-        title: `Task Completed: ${updatedTask.task_number}`,
-        body: `"${updatedTask.title}" was marked Completed by ${profile.full_name}.`,
-        entityType: "task",
-        entityId: id,
-      });
+    if (statusName) {
+      const notifType =
+        statusSlug === "revision_required" ? "revision_requested" : "task_approved";
+
+      if (isManagerOrAdmin(profile)) {
+        // Owner / Manager changed status -> notify all assigned team members (In-App + Email + GChat)
+        if (assigneeIds.length > 0) {
+          await dispatchNotification({
+            organizationId: profile.organization_id,
+            userIds: assigneeIds,
+            type: notifType,
+            title: `Status Updated (${statusName}): ${updatedTask.task_number}`,
+            body: `${profile.full_name} changed "${updatedTask.title}" (${updatedTask.task_number}) to ${statusName}.`,
+            entityType: "task",
+            entityId: id,
+          });
+        }
+      } else {
+        // Team member changed status -> notify Owner / Admin, Managers, and the person who created/assigned the task
+        const { data: orgProfiles } = await supabase
+          .from("profiles")
+          .select("id, role:roles(slug)")
+          .eq("organization_id", profile.organization_id)
+          .eq("status", "active");
+
+        const managerAndOwnerIds = (orgProfiles ?? [])
+          .filter((p: { id: string; role?: { slug?: string } | Array<{ slug?: string }> }) => {
+            const slug = Array.isArray(p.role) ? p.role[0]?.slug : p.role?.slug;
+            return (slug === "owner_admin" || slug === "manager") && p.id !== profile.id;
+          })
+          .map((p: { id: string }) => p.id);
+
+        const notifyIds = Array.from(
+          new Set(
+            [
+              ...managerAndOwnerIds,
+              updatedTask.created_by && updatedTask.created_by !== profile.id
+                ? updatedTask.created_by
+                : null,
+            ].filter(Boolean) as string[]
+          )
+        );
+
+        if (notifyIds.length > 0) {
+          await dispatchNotification({
+            organizationId: profile.organization_id,
+            userIds: notifyIds,
+            type: notifType,
+            title: `Status Updated (${statusName}): ${updatedTask.task_number}`,
+            body: `${profile.full_name} changed the status of "${updatedTask.title}" (${updatedTask.task_number}) to ${statusName}.`,
+            entityType: "task",
+            entityId: id,
+          });
+        }
+      }
     }
 
     return NextResponse.json({ task: updatedTask });

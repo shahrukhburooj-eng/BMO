@@ -99,14 +99,14 @@ async function getManagerAndOwnerIds(
 ): Promise<string[]> {
   const { data } = await supabase
     .from("profiles")
-    .select("id, role:roles(code)")
+    .select("id, role:roles(slug)")
     .eq("organization_id", orgId)
     .eq("status", "active");
 
   return (data ?? [])
-    .filter((p: { id: string; role?: { code?: string } | Array<{ code?: string }> }) => {
-      const code = Array.isArray(p.role) ? p.role[0]?.code : p.role?.code;
-      return (code === "owner_admin" || code === "manager") && p.id !== excludeUserId;
+    .filter((p: { id: string; role?: { slug?: string } | Array<{ slug?: string }> }) => {
+      const slug = Array.isArray(p.role) ? p.role[0]?.slug : p.role?.slug;
+      return (slug === "owner_admin" || slug === "manager") && p.id !== excludeUserId;
     })
     .map((p: { id: string }) => p.id);
 }
