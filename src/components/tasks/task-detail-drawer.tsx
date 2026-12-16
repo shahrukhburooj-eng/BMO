@@ -6,6 +6,7 @@ import {
   Clock,
   Download,
   ExternalLink,
+  Link2,
   MessageSquare,
   Paperclip,
   Pencil,
@@ -74,6 +75,10 @@ export function TaskDetailDrawer({
   const [globalTimer, setGlobalTimer] = useState<ActiveTimer | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [uploading, setUploading] = useState(false);
+  const [addingLink, setAddingLink] = useState(false);
+  const [linkUrl, setLinkUrl] = useState("");
+  const [linkLabel, setLinkLabel] = useState("");
+  const [savingLink, setSavingLink] = useState(false);
   const [editingAssignees, setEditingAssignees] = useState(false);
   const [draftAssigneeIds, setDraftAssigneeIds] = useState<string[]>([]);
   const [editingTask, setEditingTask] = useState(false);
@@ -269,7 +274,42 @@ export function TaskDetailDrawer({
     }
   }
 
+  async function handleAttachLink(e: React.FormEvent) {
+    e.preventDefault();
+    if (!taskId || !linkUrl.trim()) return;
+    setSavingLink(true);
+    try {
+      const res = await fetch("/api/files", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entityType: "task",
+          entityId: taskId,
+          url: linkUrl.trim(),
+          label: linkLabel.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Could not attach link");
+        return;
+      }
+      toast.success("Link attached");
+      setLinkUrl("");
+      setLinkLabel("");
+      setAddingLink(false);
+      await fetchDetail();
+      onUpdated();
+    } finally {
+      setSavingLink(false);
+    }
+  }
+
   async function openSignedFile(path: string) {
+    if (path.startsWith("http://") || path.startsWith("https://")) {
+      window.open(path, "_blank", "noopener,noreferrer");
+      return;
+    }
     const res = await fetch(`/api/files?path=${encodeURIComponent(path)}`);
     const data = await res.json();
     if (!res.ok || !data.url) {
@@ -859,47 +899,108 @@ export function TaskDetailDrawer({
               )}
             </div>
 
-            {/* Private File Attachments */}
+            {/* Private File & Link Attachments */}
             <div>
-              <div className="mb-2 flex items-center justify-between">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   <Paperclip className="h-3.5 w-3.5" /> Attachments ({activeDetail?.attachments?.length ?? 0})
                 </h3>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
-                  <Upload className="h-3.5 w-3.5" />
-                  {uploading ? "Uploading..." : "Upload File"}
-                  <input type="file" className="hidden" onChange={handleFileUpload} disabled={uploading} />
-                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAddingLink((v) => !v)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <Link2 className="h-3.5 w-3.5 text-indigo-600" />
+                    Attach Link
+                  </button>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+                    <Upload className="h-3.5 w-3.5" />
+                    {uploading ? "Uploading..." : "Upload File"}
+                    <input type="file" className="hidden" onChange={handleFileUpload} disabled={uploading} />
+                  </label>
+                </div>
               </div>
-              <div className="space-y-2">
-                {(detail?.attachments ?? []).map(
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  (file: any) => (
-                    <div
-                      key={file.id}
-                      className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-800"
+
+              {addingLink && (
+                <form
+                  onSubmit={handleAttachLink}
+                  className="mb-3 space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 dark:border-indigo-900 dark:bg-indigo-950/20"
+                >
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <Input
+                      type="url"
+                      required
+                      placeholder="Paste Google Drive / Canva / Frame.io link (https://...)"
+                      value={linkUrl}
+                      onChange={(e) => setLinkUrl(e.target.value)}
+                    />
+                    <Input
+                      placeholder="Link title (optional, e.g. Final Video Drive)"
+                      value={linkLabel}
+                      onChange={(e) => setLinkLabel(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setAddingLink(false);
+                        setLinkUrl("");
+                        setLinkLabel("");
+                      }}
                     >
-                      <div className="min-w-0">
-                        <div className="truncate font-medium">{file.file_name}</div>
-                        <div className="text-xs text-slate-500">
-                          {formatFileSize(file.file_size_bytes)} · Uploaded by{" "}
-                          {file.uploader?.full_name ?? "Member"} · {formatDate(file.created_at)}
-                        </div>
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => openSignedFile(file.storage_path)}
+                      Cancel
+                    </Button>
+                    <Button type="submit" size="sm" disabled={savingLink || !linkUrl.trim()}>
+                      {savingLink ? "Attaching..." : "Save Link"}
+                    </Button>
+                  </div>
+                </form>
+              )}
+
+              <div className="space-y-2">
+                {(activeDetail?.attachments ?? []).map(
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  (file: any) => {
+                    const isLink =
+                      file.mime_type === "text/uri-list" ||
+                      String(file.storage_path ?? "").startsWith("http");
+                    return (
+                      <div
+                        key={file.id}
+                        className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-800"
                       >
-                        {file.mime_type?.startsWith("image/") || file.mime_type === "application/pdf" ? (
-                          <ExternalLink className="h-3.5 w-3.5" />
-                        ) : (
-                          <Download className="h-3.5 w-3.5" />
-                        )}
-                        Open
-                      </Button>
-                    </div>
-                  )
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 truncate font-medium">
+                            {isLink && <Link2 className="h-3.5 w-3.5 shrink-0 text-indigo-600" />}
+                            <span className="truncate">{file.file_name}</span>
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            {isLink ? "External Link" : formatFileSize(file.file_size_bytes)} ·{" "}
+                            {isLink ? "Attached" : "Uploaded"} by{" "}
+                            {file.uploader?.full_name ?? "Member"} · {formatDate(file.created_at)}
+                          </div>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => openSignedFile(file.storage_path)}
+                        >
+                          {isLink ||
+                          file.mime_type?.startsWith("image/") ||
+                          file.mime_type === "application/pdf" ? (
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          ) : (
+                            <Download className="h-3.5 w-3.5" />
+                          )}
+                          Open
+                        </Button>
+                      </div>
+                    );
+                  }
                 )}
               </div>
             </div>
