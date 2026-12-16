@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient, getCurrentProfile } from "@/lib/supabase/server";
 import { getWriteClient } from "@/lib/supabase/write-client";
@@ -142,35 +142,38 @@ export async function POST(request: Request) {
       );
     }
 
-    await supabase.from("activity_logs").insert({
-      organization_id: profile!.organization_id,
-      actor_id: profile!.id,
-      entity_type: "task",
-      entity_id: task.id,
-      action: "task_created",
-      summary: `Created task ${task.task_number}: "${task.title}"`,
-      metadata: {
-        task_number: task.task_number,
-        priority: task.priority,
-        assignees: d.assigneeIds,
-      },
-    });
-
-    if (d.assigneeIds.length > 0) {
-      const projectName =
-        (task.project as { name?: string } | null)?.name ?? "General Workspace";
-      await dispatchNotification({
-        organizationId: profile!.organization_id,
-        userIds: d.assigneeIds,
-        type: "task_assigned",
-        title: `New Task Assigned: ${task.task_number} — ${task.title}`,
-        body: `Project: ${projectName} | Priority: ${task.priority.toUpperCase()} | Deadline: ${
-          task.due_date ?? "Not set"
-        }. Assigned by ${profile!.full_name}.`,
-        entityType: "task",
-        entityId: task.id,
+    // Run activity log & email/GChat/in-app notifications in the background so task creation returns instantly
+    after(async () => {
+      await supabase.from("activity_logs").insert({
+        organization_id: profile!.organization_id,
+        actor_id: profile!.id,
+        entity_type: "task",
+        entity_id: task.id,
+        action: "task_created",
+        summary: `Created task ${task.task_number}: "${task.title}"`,
+        metadata: {
+          task_number: task.task_number,
+          priority: task.priority,
+          assignees: d.assigneeIds,
+        },
       });
-    }
+
+      if (d.assigneeIds.length > 0) {
+        const projectName =
+          (task.project as { name?: string } | null)?.name ?? "General Workspace";
+        await dispatchNotification({
+          organizationId: profile!.organization_id,
+          userIds: d.assigneeIds,
+          type: "task_assigned",
+          title: `New Task Assigned: ${task.task_number} — ${task.title}`,
+          body: `Project: ${projectName} | Priority: ${task.priority.toUpperCase()} | Deadline: ${
+            task.due_date ?? "Not set"
+          }. Assigned by ${profile!.full_name}.`,
+          entityType: "task",
+          entityId: task.id,
+        });
+      }
+    });
 
     return NextResponse.json({ task }, { status: 201 });
   } catch (err) {

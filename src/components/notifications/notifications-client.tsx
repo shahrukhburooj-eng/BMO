@@ -86,15 +86,17 @@ export function NotificationsClient({ items: initialItems, canTriggerReminders =
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  async function handleOpenNotification(n: any) {
+  function handleOpenNotification(n: any) {
     if (!n.read_at) {
-      const res = await fetch("/api/notifications/read", {
+      // Mark read in the background so navigation starts on the exact millisecond of click
+      fetch("/api/notifications/read", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: n.id }),
-      });
-      const data = await res.json().catch(() => ({}));
-      broadcastUnread(data.unreadCount ?? 0);
+        keepalive: true,
+      }).catch(() => {});
+      const remaining = items.filter((item) => !item.read_at && item.id !== n.id).length;
+      broadcastUnread(remaining);
     }
 
     if (n.entity_type === "task" && n.entity_id) {

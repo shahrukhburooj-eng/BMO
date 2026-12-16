@@ -211,6 +211,15 @@ export function TaskDetailDrawer({
   }
 
   async function patchTask(payload: Record<string, unknown>, successMsg?: string) {
+    // Optimistically update local drawer state immediately so dropdowns & edits feel instant
+    const previousDetail = detail;
+    if (detail?.task && !payload.action) {
+      setDetail((prev: typeof detail) =>
+        prev?.task ? { ...prev, task: { ...prev.task, ...payload } } : prev
+      );
+    }
+    if (successMsg) toast.success(successMsg);
+
     const res = await fetch(`/api/tasks/${taskId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -218,12 +227,18 @@ export function TaskDetailDrawer({
     });
     const data = await res.json();
     if (!res.ok) {
+      setDetail(previousDetail);
       toast.error(data.error ?? "Update failed");
       return;
     }
-    if (successMsg) toast.success(successMsg);
-    await fetchDetail();
+
+    // Refresh background list and full drawer data without blocking the user
     onUpdated();
+    if (payload.action) {
+      await fetchDetail();
+    } else {
+      fetchDetail();
+    }
   }
 
   async function handleAddComment(e: React.FormEvent) {

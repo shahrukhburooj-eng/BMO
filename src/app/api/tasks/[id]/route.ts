@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { createClient, getCurrentProfile } from "@/lib/supabase/server";
 import { getWriteClient } from "@/lib/supabase/write-client";
 import { can, isManagerOrAdmin } from "@/lib/permissions/rbac";
@@ -157,28 +157,30 @@ export async function PATCH(
           }))
         );
       }
-      await supabase.from("activity_logs").insert({
-        organization_id: profile.organization_id,
-        actor_id: profile.id,
-        entity_type: "task",
-        entity_id: id,
-        action: "task_reassigned",
-        summary: `Updated task assignees (${assigneeIds.length} assigned)`,
-      });
-      if (assigneeIds.length) {
-        const { data: t } = await supabase.from("tasks").select("task_number, title, due_date, priority").eq("id", id).single();
-        if (t) {
-          await dispatchNotification({
-            organizationId: profile.organization_id,
-            userIds: assigneeIds,
-            type: "task_reassigned",
-            title: `Task Assigned: ${t.task_number} — ${t.title}`,
-            body: `You were assigned by ${profile.full_name}. Priority: ${t.priority.toUpperCase()} | Deadline: ${t.due_date ?? "Not set"}.`,
-            entityType: "task",
-            entityId: id,
-          });
+      after(async () => {
+        await supabase.from("activity_logs").insert({
+          organization_id: profile.organization_id,
+          actor_id: profile.id,
+          entity_type: "task",
+          entity_id: id,
+          action: "task_reassigned",
+          summary: `Updated task assignees (${assigneeIds.length} assigned)`,
+        });
+        if (assigneeIds.length) {
+          const { data: t } = await supabase.from("tasks").select("task_number, title, due_date, priority").eq("id", id).single();
+          if (t) {
+            await dispatchNotification({
+              organizationId: profile.organization_id,
+              userIds: assigneeIds,
+              type: "task_reassigned",
+              title: `Task Assigned: ${t.task_number} — ${t.title}`,
+              body: `You were assigned by ${profile.full_name}. Priority: ${t.priority.toUpperCase()} | Deadline: ${t.due_date ?? "Not set"}.`,
+              entityType: "task",
+              entityId: id,
+            });
+          }
         }
-      }
+      });
       return NextResponse.json({ ok: true });
     }
 
@@ -265,78 +267,79 @@ export async function PATCH(
       );
     }
 
-    await supabase.from("activity_logs").insert({
-      organization_id: profile.organization_id,
-      actor_id: profile.id,
-      entity_type: "task",
-      entity_id: id,
-      action: statusName ? "status_changed" : "task_updated",
-      summary: statusName
-        ? `Moved ${updatedTask.task_number} to ${statusName}`
-        : `Updated task ${updatedTask.task_number}`,
-      metadata: updates,
-    });
-
     const assigneeIds = ((updatedTask.assignees as Array<{ user_id: string }>) ?? [])
       .map((a) => a.user_id)
       .filter((uid) => uid !== profile.id);
 
-    if (statusName) {
-      const notifType =
-        statusSlug === "revision_required" ? "revision_requested" : "task_approved";
+    // Run activity log & Email/Google Chat/In-App alerts in the background so status changes return in ~150ms
+    after(async () => {
+      await supabase.from("activity_logs").insert({
+        organization_id: profile.organization_id,
+        actor_id: profile.id,
+        entity_type: "task",
+        entity_id: id,
+        action: statusName ? "status_changed" : "task_updated",
+        summary: statusName
+          ? `Moved ${updatedTask.task_number} to ${statusName}`
+          : `Updated task ${updatedTask.task_number}`,
+        metadata: updates,
+      });
 
-      if (isManagerOrAdmin(profile)) {
-        // Owner / Manager changed status -> notify all assigned team members (In-App + Email + GChat)
-        if (assigneeIds.length > 0) {
-          await dispatchNotification({
-            organizationId: profile.organization_id,
-            userIds: assigneeIds,
-            type: notifType,
-            title: `Status Updated (${statusName}): ${updatedTask.task_number}`,
-            body: `${profile.full_name} changed "${updatedTask.title}" (${updatedTask.task_number}) to ${statusName}.`,
-            entityType: "task",
-            entityId: id,
-          });
-        }
-      } else {
-        // Team member changed status -> notify Owner / Admin, Managers, and the person who created/assigned the task
-        const { data: orgProfiles } = await supabase
-          .from("profiles")
-          .select("id, role:roles(slug)")
-          .eq("organization_id", profile.organization_id)
-          .eq("status", "active");
+      if (statusName) {
+        const notifType =
+          statusSlug === "revision_required" ? "revision_requested" : "task_approved";
 
-        const managerAndOwnerIds = (orgProfiles ?? [])
-          .filter((p: { id: string; role?: { slug?: string } | Array<{ slug?: string }> }) => {
-            const slug = Array.isArray(p.role) ? p.role[0]?.slug : p.role?.slug;
-            return (slug === "owner_admin" || slug === "manager") && p.id !== profile.id;
-          })
-          .map((p: { id: string }) => p.id);
+        if (isManagerOrAdmin(profile)) {
+          if (assigneeIds.length > 0) {
+            await dispatchNotification({
+              organizationId: profile.organization_id,
+              userIds: assigneeIds,
+              type: notifType,
+              title: `Status Updated (${statusName}): ${updatedTask.task_number}`,
+              body: `${profile.full_name} changed "${updatedTask.title}" (${updatedTask.task_number}) to ${statusName}.`,
+              entityType: "task",
+              entityId: id,
+            });
+          }
+        } else {
+          const { data: orgProfiles } = await supabase
+            .from("profiles")
+            .select("id, role:roles(slug)")
+            .eq("organization_id", profile.organization_id)
+            .eq("status", "active");
 
-        const notifyIds = Array.from(
-          new Set(
-            [
-              ...managerAndOwnerIds,
-              updatedTask.created_by && updatedTask.created_by !== profile.id
-                ? updatedTask.created_by
-                : null,
-            ].filter(Boolean) as string[]
-          )
-        );
+          const managerAndOwnerIds = (orgProfiles ?? [])
+            .filter((p: { id: string; role?: { slug?: string } | Array<{ slug?: string }> }) => {
+              const slug = Array.isArray(p.role) ? p.role[0]?.slug : p.role?.slug;
+              return (slug === "owner_admin" || slug === "manager") && p.id !== profile.id;
+            })
+            .map((p: { id: string }) => p.id);
 
-        if (notifyIds.length > 0) {
-          await dispatchNotification({
-            organizationId: profile.organization_id,
-            userIds: notifyIds,
-            type: notifType,
-            title: `Status Updated (${statusName}): ${updatedTask.task_number}`,
-            body: `${profile.full_name} changed the status of "${updatedTask.title}" (${updatedTask.task_number}) to ${statusName}.`,
-            entityType: "task",
-            entityId: id,
-          });
+          const notifyIds = Array.from(
+            new Set(
+              [
+                ...managerAndOwnerIds,
+                updatedTask.created_by && updatedTask.created_by !== profile.id
+                  ? updatedTask.created_by
+                  : null,
+              ].filter(Boolean) as string[]
+            )
+          );
+
+          if (notifyIds.length > 0) {
+            await dispatchNotification({
+              organizationId: profile.organization_id,
+              userIds: notifyIds,
+              type: notifType,
+              title: `Status Updated (${statusName}): ${updatedTask.task_number}`,
+              body: `${profile.full_name} changed the status of "${updatedTask.title}" (${updatedTask.task_number}) to ${statusName}.`,
+              entityType: "task",
+              entityId: id,
+            });
+          }
         }
       }
-    }
+    });
 
     return NextResponse.json({ task: updatedTask });
   } catch (err) {

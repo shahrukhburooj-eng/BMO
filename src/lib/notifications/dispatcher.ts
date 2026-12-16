@@ -259,87 +259,96 @@ export async function dispatchNotification(payload: NotificationPayload) {
   if (!users?.length) return;
 
   const href = getTargetHref(payload);
-  const recipientNames: string[] = [];
+  const activeUsers = (
+    users as Array<{
+      id: string;
+      full_name: string;
+      email: string;
+      phone: string | null;
+      whatsapp_number: string | null;
+      notification_preferences?: Array<{
+        in_app_enabled: boolean;
+        email_enabled: boolean;
+        whatsapp_enabled: boolean;
+        events: Record<string, boolean>;
+      }>;
+    }>
+  ).filter((u) => {
+    const prefs = u.notification_preferences?.[0];
+    return prefs?.events?.[payload.type] ?? true;
+  });
 
-  for (const user of users as Array<{
-    id: string;
-    full_name: string;
-    email: string;
-    phone: string | null;
-    whatsapp_number: string | null;
-    notification_preferences?: Array<{
-      in_app_enabled: boolean;
-      email_enabled: boolean;
-      whatsapp_enabled: boolean;
-      events: Record<string, boolean>;
-    }>;
-  }>) {
-    const prefs = user.notification_preferences?.[0];
-    const eventEnabled = prefs?.events?.[payload.type] ?? true;
-    if (!eventEnabled) continue;
+  if (!activeUsers.length) return;
 
-    recipientNames.push(user.full_name);
+  const recipientNames = activeUsers.map((u) => u.full_name);
 
-    const channelsSent: Record<string, boolean> = {
-      in_app: prefs?.in_app_enabled ?? true,
-      email: false,
-      whatsapp: false,
-      google_chat: false,
-    };
+  // Send emails, WhatsApp, and in-app notifications in PARALLEL across all recipients
+  await Promise.allSettled([
+    ...activeUsers.map(async (user) => {
+      const prefs = user.notification_preferences?.[0];
+      const channelsSent: Record<string, boolean> = {
+        in_app: prefs?.in_app_enabled ?? true,
+        email: false,
+        whatsapp: false,
+        google_chat: Boolean(process.env.GOOGLE_CHAT_WEBHOOK_URL),
+      };
 
-    if (prefs?.email_enabled ?? true) {
-      const emailRes = await sendEmailDirect({
-        toEmail: user.email,
-        subject: `[Burooj Workspace] ${payload.title}`,
-        html: `
-          <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
-            <h2 style="color:#4f46e5;margin:0 0 12px;">${payload.title}</h2>
-            <p style="color:#334155;line-height:1.6;white-space:pre-line;">${payload.body}</p>
-            <p style="margin-top:20px;">
-              <a href="${href}"
-                 style="display:inline-block;background:#4f46e5;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">
-                Open in Burooj Workspace
-              </a>
-            </p>
-          </div>
-        `,
-      });
-      channelsSent.email = emailRes.ok;
-    }
+      const targetWhatsApp = user.whatsapp_number || user.phone;
+      const [emailResult, waResult] = await Promise.all([
+        (prefs?.email_enabled ?? true)
+          ? sendEmailDirect({
+              toEmail: user.email,
+              subject: `[Burooj Workspace] ${payload.title}`,
+              html: `
+                <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+                  <h2 style="color:#4f46e5;margin:0 0 12px;">${payload.title}</h2>
+                  <p style="color:#334155;line-height:1.6;white-space:pre-line;">${payload.body}</p>
+                  <p style="margin-top:20px;">
+                    <a href="${href}"
+                       style="display:inline-block;background:#4f46e5;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">
+                      Open in Burooj Workspace
+                    </a>
+                  </p>
+                </div>
+              `,
+            })
+          : Promise.resolve({ ok: false }),
+        (prefs?.whatsapp_enabled ?? true) && targetWhatsApp
+          ? sendMetaWhatsApp({
+              toWhatsApp: targetWhatsApp,
+              title: payload.title,
+              body: payload.body,
+              type: payload.type,
+            })
+          : Promise.resolve(false),
+      ]);
 
-    const targetWhatsApp = user.whatsapp_number || user.phone;
-    if ((prefs?.whatsapp_enabled ?? true) && targetWhatsApp) {
-      channelsSent.whatsapp = await sendMetaWhatsApp({
-        toWhatsApp: targetWhatsApp,
-        title: payload.title,
-        body: payload.body,
-        type: payload.type,
-      });
-    }
+      channelsSent.email = emailResult.ok;
+      channelsSent.whatsapp = waResult;
 
-    if (channelsSent.in_app) {
-      await admin.from("notifications").insert({
-        organization_id: payload.organizationId,
-        user_id: user.id,
-        type: payload.type,
-        title: payload.title,
-        body: payload.body,
-        entity_type: payload.entityType ?? null,
-        entity_id: payload.entityId ?? null,
-        channels_sent: channelsSent,
-      });
-    }
-  }
-
-  // Post once to official Google Chat Space webhook (if configured)
-  if (recipientNames.length > 0 && process.env.GOOGLE_CHAT_WEBHOOK_URL) {
-    await sendGoogleChatDirect({
-      title: payload.title,
-      body: payload.body,
-      recipientNames,
-      href,
-    });
-  }
+      if (channelsSent.in_app) {
+        await admin.from("notifications").insert({
+          organization_id: payload.organizationId,
+          user_id: user.id,
+          type: payload.type,
+          title: payload.title,
+          body: payload.body,
+          entity_type: payload.entityType ?? null,
+          entity_id: payload.entityId ?? null,
+          channels_sent: channelsSent,
+        });
+      }
+    }),
+    // Post once to official Google Chat Space webhook in parallel
+    process.env.GOOGLE_CHAT_WEBHOOK_URL
+      ? sendGoogleChatDirect({
+          title: payload.title,
+          body: payload.body,
+          recipientNames,
+          href,
+        })
+      : Promise.resolve({ ok: false }),
+  ]);
 }
 
 export async function sendInvitationEmail({
