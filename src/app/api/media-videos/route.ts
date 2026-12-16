@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentProfile } from "@/lib/supabase/server";
 import { getWriteClient } from "@/lib/supabase/write-client";
@@ -89,68 +89,70 @@ export async function POST(request: Request) {
       );
     }
 
-    await supabase.from("activity_logs").insert({
-      organization_id: profile.organization_id,
-      actor_id: profile.id,
-      entity_type: "media_video",
-      entity_id: video.id,
-      action: "media_video_created",
-      summary: `Started video production ${video.video_code}: "${video.title}" (${video.video_type})`,
-    });
+    after(async () => {
+      await supabase.from("activity_logs").insert({
+        organization_id: profile.organization_id,
+        actor_id: profile.id,
+        entity_type: "media_video",
+        entity_id: video.id,
+        action: "media_video_created",
+        summary: `Started video production ${video.video_code}: "${video.title}" (${video.video_type})`,
+      });
 
-    if (d.cameramanId) {
-      // Auto-create linked My Work task for the Cameraman
-      const { data: defaultStatus } = await supabase
-        .from("task_statuses")
-        .select("id")
-        .eq("organization_id", profile.organization_id)
-        .eq("is_default", true)
-        .limit(1)
-        .single();
-
-      if (defaultStatus?.id) {
-        const { data: task } = await supabase
-          .from("tasks")
-          .insert({
-            organization_id: profile.organization_id,
-            project_id: d.projectId || null,
-            division: "media",
-            title: `[${video.video_code}] Record ${video.video_type}: ${video.title}`,
-            description: `Cameraman Recording Sheet for ${video.video_code}.\nSpeaker: ${
-              video.speaker_name ?? "—"
-            }\nDate: ${video.recording_date ?? "—"}\nNotes: ${video.recording_notes ?? "—"}`,
-            category: "Recording",
-            priority: "high",
-            status_id: defaultStatus.id,
-            created_by: profile.id,
-            owner_id: d.cameramanId,
-            due_date: d.recordingDate || null,
-            estimated_hours: 2,
-          })
+      if (d.cameramanId) {
+        // Auto-create linked My Work task for the Cameraman
+        const { data: defaultStatus } = await supabase
+          .from("task_statuses")
           .select("id")
+          .eq("organization_id", profile.organization_id)
+          .eq("is_default", true)
+          .limit(1)
           .single();
 
-        if (task?.id) {
-          await supabase.from("task_assignees").insert({
-            task_id: task.id,
-            user_id: d.cameramanId,
-            assigned_by: profile.id,
-          });
-        }
-      }
+        if (defaultStatus?.id) {
+          const { data: task } = await supabase
+            .from("tasks")
+            .insert({
+              organization_id: profile.organization_id,
+              project_id: d.projectId || null,
+              division: "media",
+              title: `[${video.video_code}] Record ${video.video_type}: ${video.title}`,
+              description: `Cameraman Recording Sheet for ${video.video_code}.\nSpeaker: ${
+                video.speaker_name ?? "—"
+              }\nDate: ${video.recording_date ?? "—"}\nNotes: ${video.recording_notes ?? "—"}`,
+              category: "Recording",
+              priority: "high",
+              status_id: defaultStatus.id,
+              created_by: profile.id,
+              owner_id: d.cameramanId,
+              due_date: d.recordingDate || null,
+              estimated_hours: 2,
+            })
+            .select("id")
+            .single();
 
-      await dispatchNotification({
-        organizationId: profile.organization_id,
-        userIds: [d.cameramanId],
-        type: "task_assigned",
-        title: `Cameraman Assigned: ${video.video_code} — ${video.title}`,
-        body: `Type: ${video.video_type}${
-          video.recording_date ? ` | Date: ${video.recording_date}` : ""
-        }. Update video/audio quality & footage handoff in Media Pipeline.`,
-        entityType: "media_video",
-        entityId: video.id,
-      });
-    }
+          if (task?.id) {
+            await supabase.from("task_assignees").insert({
+              task_id: task.id,
+              user_id: d.cameramanId,
+              assigned_by: profile.id,
+            });
+          }
+        }
+
+        await dispatchNotification({
+          organizationId: profile.organization_id,
+          userIds: [d.cameramanId],
+          type: "task_assigned",
+          title: `Cameraman Assigned: ${video.video_code} — ${video.title}`,
+          body: `Type: ${video.video_type}${
+            video.recording_date ? ` | Date: ${video.recording_date}` : ""
+          }. Update video/audio quality & footage handoff in Media Pipeline.`,
+          entityType: "media_video",
+          entityId: video.id,
+        });
+      }
+    });
 
     return NextResponse.json({ video }, { status: 201 });
   } catch (err) {

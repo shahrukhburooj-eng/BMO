@@ -43,10 +43,20 @@ export const getAuthUser = cache(async () => {
   return user ?? null;
 });
 
+// Short-lived in-memory profile cache (30s TTL) across warm serverless invocations
+// Eliminates redundant profiles+roles+departments DB roundtrips on rapid clicks & API calls
+const profileCache = new Map<string, { profile: Profile; expiresAt: number }>();
+const PROFILE_TTL_MS = 30_000;
+
 export const getCurrentProfile = cache(async (): Promise<Profile | null> => {
   if (!isSupabaseConfigured()) return null;
   const user = await getAuthUser();
   if (!user) return null;
+
+  const cached = profileCache.get(user.id);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.profile;
+  }
 
   const supabase = await createClient();
   const { data: profile, error } = await supabase
@@ -58,6 +68,13 @@ export const getCurrentProfile = cache(async (): Promise<Profile | null> => {
 
   if (error) {
     console.error("[getCurrentProfile] Supabase error:", error.message);
+  }
+
+  if (profile) {
+    profileCache.set(user.id, {
+      profile: profile as Profile,
+      expiresAt: Date.now() + PROFILE_TTL_MS,
+    });
   }
 
   return (profile as Profile | null) ?? null;

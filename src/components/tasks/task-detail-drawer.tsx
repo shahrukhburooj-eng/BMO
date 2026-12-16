@@ -56,6 +56,10 @@ interface TaskDetailDrawerProps {
   projects?: Project[];
 }
 
+// Instant client-side cache so reopening tasks feels 0ms while refreshing silently
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const taskDetailCache = new Map<string, any>();
+
 export function TaskDetailDrawer({
   taskId,
   onClose,
@@ -67,7 +71,9 @@ export function TaskDetailDrawer({
 }: TaskDetailDrawerProps) {
   const [loading, setLoading] = useState(false);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [detail, setDetail] = useState<any>(null);
+  const [detail, setDetail] = useState<any>(() =>
+    taskId ? taskDetailCache.get(taskId) ?? null : null
+  );
   const [commentText, setCommentText] = useState("");
   const [newSubtask, setNewSubtask] = useState("");
   const [manualHours, setManualHours] = useState("");
@@ -97,6 +103,7 @@ export function TaskDetailDrawer({
       const res = await fetch(`/api/tasks/${taskId}`, { cache: "no-store" });
       if (res.ok) {
         const json = await res.json();
+        taskDetailCache.set(taskId, json);
         setDetail(json);
       }
     } finally {
@@ -107,10 +114,20 @@ export function TaskDetailDrawer({
   useEffect(() => {
     if (!taskId) return;
     let active = true;
+    const cached = taskDetailCache.get(taskId);
+    if (cached) {
+      setDetail(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     fetch(`/api/tasks/${taskId}`, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
-        if (active && json) setDetail(json);
+        if (active && json) {
+          taskDetailCache.set(taskId, json);
+          setDetail(json);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);

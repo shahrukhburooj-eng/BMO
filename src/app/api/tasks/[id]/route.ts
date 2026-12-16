@@ -1,5 +1,5 @@
 import { after, NextResponse } from "next/server";
-import { createClient, getCurrentProfile } from "@/lib/supabase/server";
+import { createClient, getAuthUser, getCurrentProfile } from "@/lib/supabase/server";
 import { getWriteClient } from "@/lib/supabase/write-client";
 import { can, isManagerOrAdmin } from "@/lib/permissions/rbac";
 import { dispatchNotification } from "@/lib/notifications/dispatcher";
@@ -9,8 +9,8 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const profile = await getCurrentProfile();
-  if (!profile) {
+  const user = await getAuthUser();
+  if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
