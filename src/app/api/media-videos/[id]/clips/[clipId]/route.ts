@@ -78,6 +78,18 @@ export async function PATCH(
       );
     }
 
+    if (
+      updates.clip_status === "published" &&
+      !manager &&
+      clip.publisher_id !== profile.id &&
+      profile.role?.slug !== "social_media_executive"
+    ) {
+      return NextResponse.json(
+        { error: "Only the assigned Publisher (Social Media), Manager, or Owner can mark a reel Published" },
+        { status: 403 }
+      );
+    }
+
     if (updates.clip_status === "approved" || updates.clip_status === "ready_for_posting") {
       updates.manager_approved_by = profile.id;
       updates.manager_approved_at = new Date().toISOString();

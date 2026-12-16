@@ -76,10 +76,12 @@ export async function PATCH(
     const body = await request.json();
     const supabase = await getWriteClient();
 
-    // Verify task belongs to the user's organization
+    // Verify task belongs to the user's organization & load assignees with their roles
     const { data: orgTask } = await supabase
       .from("tasks")
-      .select("id, organization_id, created_by")
+      .select(
+        "id, organization_id, created_by, task_number, title, assignees:task_assignees(user_id, profile:profiles!task_assignees_user_id_fkey(id, role:roles(slug)))"
+      )
       .eq("id", id)
       .eq("organization_id", profile.organization_id)
       .maybeSingle();
@@ -88,9 +90,31 @@ export async function PATCH(
       return NextResponse.json({ error: "Task not found" }, { status: 404 });
     }
 
-    // 1. Toggle individual assignee completion state
+    const manager = isManagerOrAdmin(profile);
+    const isCreator = orgTask.created_by === profile.id;
+    const rawAssignees = (orgTask.assignees ?? []) as Array<{
+      user_id: string;
+      profile?:
+        | { id: string; role?: { slug?: string } | Array<{ slug?: string }> }
+        | Array<{ id: string; role?: { slug?: string } | Array<{ slug?: string }> }>;
+    }>;
+    const isAssigned = rawAssignees.some((a) => a.user_id === profile.id);
+    const hasSocialMediaAssignee = rawAssignees.some((a) => {
+      const prof = Array.isArray(a.profile) ? a.profile[0] : a.profile;
+      const role = Array.isArray(prof?.role) ? prof?.role[0] : prof?.role;
+      return role?.slug === "social_media_executive";
+    });
+    const isSocialMedia = profile.role?.slug === "social_media_executive";
+
+    // 1. Toggle individual assignee completion state (only self if assigned, or Owner/Manager)
     if (body.action === "toggle_assignee_complete") {
       const targetUserId = body.userId ?? profile.id;
+      if (!manager && (targetUserId !== profile.id || !isAssigned)) {
+        return NextResponse.json(
+          { error: "You can only update your own assigned part on this task" },
+          { status: 403 }
+        );
+      }
       const isCompleted = Boolean(body.isCompleted);
       const { error } = await supabase
         .from("task_assignees")
@@ -102,13 +126,53 @@ export async function PATCH(
         .eq("user_id", targetUserId);
       if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
-      await supabase.from("activity_logs").insert({
-        organization_id: profile.organization_id,
-        actor_id: profile.id,
-        entity_type: "task",
-        entity_id: id,
-        action: isCompleted ? "assignee_completed" : "assignee_reopened",
-        summary: `${profile.full_name} marked their part ${isCompleted ? "completed" : "in progress"}`,
+      after(async () => {
+        await supabase.from("activity_logs").insert({
+          organization_id: profile.organization_id,
+          actor_id: profile.id,
+          entity_type: "task",
+          entity_id: id,
+          action: isCompleted ? "assignee_completed" : "assignee_reopened",
+          summary: `${profile.full_name} marked their part ${isCompleted ? "completed" : "in progress"}`,
+        });
+
+        // Notify other assignees (e.g. Social Media Publisher) + Owner/Managers when a member finishes their part
+        if (isCompleted) {
+          const otherAssignees = rawAssignees
+            .map((a) => a.user_id)
+            .filter((uid) => uid !== profile.id);
+          const { data: orgProfiles } = await supabase
+            .from("profiles")
+            .select("id, role:roles(slug)")
+            .eq("organization_id", profile.organization_id)
+            .eq("status", "active");
+          const managerIds = (orgProfiles ?? [])
+            .filter((p: { id: string; role?: { slug?: string } | Array<{ slug?: string }> }) => {
+              const slug = Array.isArray(p.role) ? p.role[0]?.slug : p.role?.slug;
+              return (slug === "owner_admin" || slug === "manager") && p.id !== profile.id;
+            })
+            .map((p: { id: string }) => p.id);
+          const notifyIds = Array.from(
+            new Set([
+              ...otherAssignees,
+              ...managerIds,
+              ...(orgTask.created_by && orgTask.created_by !== profile.id
+                ? [orgTask.created_by]
+                : []),
+            ])
+          );
+          if (notifyIds.length > 0) {
+            await dispatchNotification({
+              organizationId: profile.organization_id,
+              userIds: notifyIds,
+              type: "task_approved",
+              title: `Part Completed: ${orgTask.task_number} — ${orgTask.title}`,
+              body: `${profile.full_name} marked their part Done on "${orgTask.title}" (${orgTask.task_number}).`,
+              entityType: "task",
+              entityId: id,
+            });
+          }
+        }
       });
       return NextResponse.json({ ok: true });
     }
@@ -241,12 +305,33 @@ export async function PATCH(
     let statusName = "";
     let statusSlug = "";
     if (typeof updates.status_id === "string") {
+      if (!manager && !isCreator && !isAssigned) {
+        return NextResponse.json(
+          { error: "Only the task assigner, assigned member, Manager, or Owner can change task status" },
+          { status: 403 }
+        );
+      }
       const { data: st } = await supabase
         .from("task_statuses")
         .select("name, slug, is_terminal")
         .eq("id", updates.status_id)
         .single();
       if (st) {
+        const isMarkingCompleted = Boolean(st.is_terminal || st.slug === "completed");
+        if (
+          isMarkingCompleted &&
+          hasSocialMediaAssignee &&
+          !manager &&
+          !isSocialMedia
+        ) {
+          return NextResponse.json(
+            {
+              error:
+                "Only the Social Media Executive (Publisher), Manager, or Owner can mark this task Completed. Please mark your own part Done under Assigned Team Members instead.",
+            },
+            { status: 403 }
+          );
+        }
         statusName = st.name;
         statusSlug = st.slug;
         updates.completed_at = st.is_terminal ? new Date().toISOString() : null;

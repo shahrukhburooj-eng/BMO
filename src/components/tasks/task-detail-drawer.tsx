@@ -173,9 +173,26 @@ export function TaskDetailDrawer({
   const activeDetail = isCurrentTask ? detail : null;
   const isLoadingTask = !task || loading;
   const canManageTask = isManagerOrAdmin(currentUser);
-  const canEditTask = Boolean(
-    task && (canManageTask || task.created_by === currentUser.id)
+  const isCreator = Boolean(task && task.created_by === currentUser.id);
+  const isAssignedToTask = Boolean(
+    task &&
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (task.assignees ?? []).some((a: any) => a.user_id === currentUser.id)
   );
+  const canEditTask = Boolean(task && (canManageTask || isCreator));
+  const canChangeStatus = Boolean(task && (canManageTask || isCreator || isAssignedToTask));
+  const hasSocialMediaAssignee = Boolean(
+    task &&
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (task.assignees ?? []).some((a: any) => {
+        const member = teamMembers.find((m) => m.id === a.user_id);
+        return member?.role?.slug === "social_media_executive";
+      })
+  );
+  const canMarkCompleted =
+    canManageTask ||
+    currentUser.role?.slug === "social_media_executive" ||
+    !hasSocialMediaAssignee;
 
   function startEditingTask() {
     if (!task) return;
@@ -569,13 +586,19 @@ export function TaskDetailDrawer({
                 </div>
                 <Select
                   value={task.status_id}
+                  disabled={!canChangeStatus}
                   onChange={(e) => patchTask({ status_id: e.target.value }, "Status updated")}
                 >
-                  {statuses.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
+                  {statuses.map((s) => {
+                    const lockedForRole =
+                      (s.is_terminal || s.slug === "completed") && !canMarkCompleted;
+                    return (
+                      <option key={s.id} value={s.id} disabled={lockedForRole}>
+                        {s.name}
+                        {lockedForRole ? " (Publisher / Manager only)" : ""}
+                      </option>
+                    );
+                  })}
                 </Select>
               </div>
               <div>
@@ -752,7 +775,7 @@ export function TaskDetailDrawer({
                         <input
                           type="checkbox"
                           checked={Boolean(a.is_completed)}
-                          disabled={a.user_id !== currentUser.id && !can(currentUser, "assign_task")}
+                          disabled={a.user_id !== currentUser.id && !canManageTask}
                           onChange={(e) =>
                             patchTask(
                               {

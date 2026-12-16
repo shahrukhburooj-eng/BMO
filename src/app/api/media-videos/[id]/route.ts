@@ -241,6 +241,19 @@ export async function PATCH(
       );
     }
 
+    // Only Owner/Admin, Manager, assigned Publisher, or Social Media Executive can mark Published
+    if (
+      updates.stage === "published" &&
+      !manager &&
+      existing.publisher_id !== profile.id &&
+      profile.role?.slug !== "social_media_executive"
+    ) {
+      return NextResponse.json(
+        { error: "Only the assigned Publisher (Social Media), Manager, or Owner can mark a video Published" },
+        { status: 403 }
+      );
+    }
+
     // Pre-create linked publisher task if publisher_id newly assigned so we can store long_publisher_task_id
     if (updates.publisher_id && updates.publisher_id !== existing.publisher_id) {
       const readyVideo = (updates.edited_video_url as string) ?? existing.edited_video_url ?? "Pending link";
