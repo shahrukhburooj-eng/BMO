@@ -40,7 +40,7 @@ function getTargetHref(payload: NotificationPayload) {
     return `${base}/projects/${payload.entityId}`;
   }
   if (payload.entityType === "department_request") {
-    return `${base}/department-requests`;
+    return `${base}/requests`;
   }
   return `${base}/dashboard`;
 }

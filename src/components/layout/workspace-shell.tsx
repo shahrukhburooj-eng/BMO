@@ -14,6 +14,7 @@ import {
   Kanban,
   LayoutDashboard,
   ListTodo,
+  Lock,
   LogOut,
   Megaphone,
   Menu,
@@ -58,13 +59,27 @@ export function WorkspaceShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [liveUnread, setLiveUnread] = useState(unreadNotifications);
+  const [livePendingReq, setLivePendingReq] = useState(pendingRequests);
   const [runningTimer, setRunningTimer] = useState<ActiveTimer | null>(null);
   const [timerSec, setTimerSec] = useState(0);
   const [stoppingTimer, setStoppingTimer] = useState(false);
 
+  const deptOnly = isDepartmentUser(profile);
+
   useEffect(() => {
     setLiveUnread(unreadNotifications);
   }, [unreadNotifications]);
+
+  useEffect(() => {
+    setLivePendingReq(pendingRequests);
+  }, [pendingRequests]);
+
+  // Enforce Department User route lock — only /requests is accessible
+  useEffect(() => {
+    if (deptOnly && pathname !== "/requests") {
+      router.replace("/requests");
+    }
+  }, [deptOnly, pathname, router]);
 
   // Listen for instant unread count updates when notifications are viewed/read
   useEffect(() => {
@@ -165,44 +180,67 @@ export function WorkspaceShell({
                     label: "Open Task",
                     onClick: () => router.push(`/tasks?taskId=${n.entity_id}`),
                   }
+                : n.entity_type === "department_request"
+                ? {
+                    label: "Open Request",
+                    onClick: () => router.push("/requests"),
+                  }
+                : n.entity_type === "media_video" && n.entity_id
+                ? {
+                    label: "Open Video",
+                    onClick: () => router.push(`/media?videoId=${n.entity_id}`),
+                  }
                 : undefined,
           });
         }
       )
       .subscribe();
 
+    // Live badge updates on Department Requests for Managers & Owner
+    let reqChannel: ReturnType<typeof supabase.channel> | null = null;
+    if (can(profile, "manage_department_requests")) {
+      reqChannel = supabase
+        .channel(`dept-requests-${profile.organization_id}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "INSERT",
+            schema: "public",
+            table: "department_requests",
+            filter: `organization_id=eq.${profile.organization_id}`,
+          },
+          () => {
+            setLivePendingReq((c) => c + 1);
+          }
+        )
+        .subscribe();
+    }
+
     return () => {
       supabase.removeChannel(channel);
+      if (reqChannel) supabase.removeChannel(reqChannel);
     };
-  }, [profile.id, router]);
+  }, [profile, router]);
 
-  const deptOnly = isDepartmentUser(profile);
-
-  const navItems = deptOnly
-    ? [
-        { href: "/requests", label: "Department Requests", icon: Inbox, badge: 0 },
-        { href: "/notifications", label: "Notifications", icon: Bell, badge: liveUnread },
-        { href: "/settings", label: "My Profile", icon: Settings, badge: 0 },
-      ]
-    : [
-        { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, badge: 0 },
-        { href: "/marketing", label: "Marketing", icon: Megaphone, badge: 0 },
-        { href: "/media", label: "Media", icon: Video, badge: 0 },
-        { href: "/projects", label: "Projects", icon: FolderKanban, badge: 0 },
-        { href: "/tasks", label: "All Tasks", icon: ListTodo, badge: 0 },
-        { href: "/my-work", label: "My Work", icon: CheckSquare, badge: 0 },
-        { href: "/kanban", label: "Kanban Board", icon: Kanban, badge: 0 },
-        {
-          href: "/requests",
-          label: "Department Requests",
-          icon: Inbox,
-          badge: can(profile, "manage_department_requests") ? pendingRequests : 0,
-        },
-        { href: "/team", label: "Team Members", icon: Users, badge: 0 },
-        { href: "/reports", label: "Reports & Analytics", icon: BarChart3, badge: 0 },
-        { href: "/notifications", label: "Notifications", icon: Bell, badge: liveUnread },
-        { href: "/settings", label: "Settings", icon: Settings, badge: 0 },
-      ];
+  const navItems = [
+    { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, badge: 0 },
+    { href: "/marketing", label: "Marketing", icon: Megaphone, badge: 0 },
+    { href: "/media", label: "Media", icon: Video, badge: 0 },
+    { href: "/projects", label: "Projects", icon: FolderKanban, badge: 0 },
+    { href: "/tasks", label: "All Tasks", icon: ListTodo, badge: 0 },
+    { href: "/my-work", label: "My Work", icon: CheckSquare, badge: 0 },
+    { href: "/kanban", label: "Kanban Board", icon: Kanban, badge: 0 },
+    {
+      href: "/requests",
+      label: "Department Requests",
+      icon: Inbox,
+      badge: can(profile, "manage_department_requests") ? livePendingReq : 0,
+    },
+    { href: "/team", label: "Team Members", icon: Users, badge: 0 },
+    { href: "/reports", label: "Reports & Analytics", icon: BarChart3, badge: 0 },
+    { href: "/notifications", label: "Notifications", icon: Bell, badge: deptOnly ? 0 : liveUnread },
+    { href: "/settings", label: "Settings", icon: Settings, badge: 0 },
+  ];
 
   async function handleSignOut() {
     const supabase = createClient();
@@ -236,7 +274,7 @@ export function WorkspaceShell({
         )}
       >
         <div className="flex h-16 items-center justify-between border-b border-slate-200 px-5 dark:border-slate-800">
-          <Link href="/dashboard" className="flex items-center gap-2.5">
+          <Link href={deptOnly ? "/requests" : "/dashboard"} className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-base font-bold text-white shadow-xs">
               ب
             </div>
@@ -261,8 +299,27 @@ export function WorkspaceShell({
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
           {navItems.map((item) => {
             const Icon = item.icon;
+            const locked = deptOnly && item.href !== "/requests";
             const active =
               pathname === item.href || pathname.startsWith(`${item.href}/`);
+
+            if (locked) {
+              return (
+                <div
+                  key={item.href}
+                  title="Restricted to internal Marketing & Media staff"
+                  aria-disabled="true"
+                  className="flex cursor-not-allowed select-none items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-slate-400 opacity-55 dark:text-slate-600"
+                >
+                  <span className="flex items-center gap-3">
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {item.label}
+                  </span>
+                  <Lock className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                </div>
+              );
+            }
+
             return (
               <Link
                 key={item.href}
@@ -369,16 +426,18 @@ export function WorkspaceShell({
               {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
-            <Link
-              href="/notifications"
-              className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-              aria-label="Notifications"
-            >
-              <Bell className="h-4 w-4" />
-              {liveUnread > 0 && (
-                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-rose-500" />
-              )}
-            </Link>
+            {!deptOnly && (
+              <Link
+                href="/notifications"
+                className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                aria-label="Notifications"
+              >
+                <Bell className="h-4 w-4" />
+                {liveUnread > 0 && (
+                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-rose-500" />
+                )}
+              </Link>
+            )}
           </div>
         </header>
 
