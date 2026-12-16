@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentProfile } from "@/lib/supabase/server";
 import { getWriteClient } from "@/lib/supabase/write-client";
+import { isManagerOrAdmin } from "@/lib/permissions/rbac";
 
 export async function POST(request: Request) {
   try {
@@ -193,4 +194,76 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json({ url: data.signedUrl });
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const profile = await getCurrentProfile();
+    if (!isManagerOrAdmin(profile)) {
+      return NextResponse.json(
+        { error: "Only Owner / Admin or Manager can delete attachments" },
+        { status: 403 }
+      );
+    }
+
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id");
+    const entityType = searchParams.get("entityType") ?? "task";
+
+    if (!id) {
+      return NextResponse.json({ error: "Attachment ID required" }, { status: 400 });
+    }
+
+    const supabase = await getWriteClient();
+    const table = entityType === "project" ? "project_attachments" : "task_attachments";
+
+    const { data: att } = await supabase
+      .from(table)
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (!att) {
+      return NextResponse.json({ error: "Attachment not found" }, { status: 404 });
+    }
+
+    // Verify organization scope via parent task or project
+    const parentTable = entityType === "project" ? "projects" : "tasks";
+    const parentId = entityType === "project" ? att.project_id : att.task_id;
+    const { data: parent } = await supabase
+      .from(parentTable)
+      .select("id")
+      .eq("id", parentId)
+      .eq("organization_id", profile!.organization_id)
+      .maybeSingle();
+
+    if (!parent) {
+      return NextResponse.json({ error: "Not authorized for this attachment" }, { status: 403 });
+    }
+
+    // Remove binary from Supabase Storage if it's an uploaded file (not an external URL)
+    const storagePath = String(att.storage_path ?? "");
+    if (storagePath && !storagePath.startsWith("http://") && !storagePath.startsWith("https://")) {
+      await supabase.storage.from("workspace-files").remove([storagePath]);
+    }
+
+    const { error: delErr } = await supabase.from(table).delete().eq("id", id);
+    if (delErr) {
+      return NextResponse.json({ error: delErr.message }, { status: 400 });
+    }
+
+    await supabase.from("activity_logs").insert({
+      organization_id: profile!.organization_id,
+      actor_id: profile!.id,
+      entity_type: entityType === "project" ? "project" : "task",
+      entity_id: parentId,
+      action: "file_deleted",
+      summary: `${profile!.full_name} deleted attachment "${att.file_name}"`,
+    });
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("Delete attachment error:", err);
+    return NextResponse.json({ error: "Delete failed" }, { status: 500 });
+  }
 }

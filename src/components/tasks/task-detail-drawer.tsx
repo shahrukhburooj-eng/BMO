@@ -337,6 +337,32 @@ export function TaskDetailDrawer({
     }
   }
 
+  async function handleDeleteAttachment(attId: string, fileName: string) {
+    if (!confirm(`Delete "${fileName}"?`)) return;
+    const prev = detail;
+    setDetail((cur: typeof detail) =>
+      cur
+        ? {
+            ...cur,
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            attachments: (cur.attachments ?? []).filter((a: any) => a.id !== attId),
+          }
+        : cur
+    );
+    const res = await fetch(
+      `/api/files?id=${encodeURIComponent(attId)}&entityType=task`,
+      { method: "DELETE" }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setDetail(prev);
+      toast.error(data.error ?? "Could not delete attachment");
+      return;
+    }
+    toast.success(`Deleted "${fileName}"`);
+    onUpdated();
+  }
+
   async function openSignedFile(path: string) {
     if (path.startsWith("http://") || path.startsWith("https://")) {
       window.open(path, "_blank", "noopener,noreferrer");
@@ -1000,46 +1026,65 @@ export function TaskDetailDrawer({
               )}
 
               <div className="space-y-2">
-                {(activeDetail?.attachments ?? []).map(
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  (file: any) => {
-                    const isLink =
-                      file.mime_type === "text/uri-list" ||
-                      String(file.storage_path ?? "").startsWith("http");
-                    return (
-                      <div
-                        key={file.id}
-                        className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-800"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 truncate font-medium">
-                            {isLink && <Link2 className="h-3.5 w-3.5 shrink-0 text-indigo-600" />}
-                            <span className="truncate">{file.file_name}</span>
+                {[...(activeDetail?.attachments ?? [])]
+                  .sort(
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    (a: any, b: any) =>
+                      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+                  )
+                  .map(
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    (file: any) => {
+                      const isLink =
+                        file.mime_type === "text/uri-list" ||
+                        String(file.storage_path ?? "").startsWith("http");
+                      return (
+                        <div
+                          key={file.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-800"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 truncate font-medium">
+                              {isLink && <Link2 className="h-3.5 w-3.5 shrink-0 text-indigo-600" />}
+                              <span className="truncate">{file.file_name}</span>
+                            </div>
+                            <div className="text-xs text-slate-500">
+                              {isLink ? "External Link" : formatFileSize(file.file_size_bytes)} ·{" "}
+                              {isLink ? "Attached" : "Uploaded"} by{" "}
+                              {file.uploader?.full_name ?? "Member"} ·{" "}
+                              {formatDateTime(file.created_at)}
+                            </div>
                           </div>
-                          <div className="text-xs text-slate-500">
-                            {isLink ? "External Link" : formatFileSize(file.file_size_bytes)} ·{" "}
-                            {isLink ? "Attached" : "Uploaded"} by{" "}
-                            {file.uploader?.full_name ?? "Member"} · {formatDate(file.created_at)}
+                          <div className="flex shrink-0 items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openSignedFile(file.storage_path)}
+                            >
+                              {isLink ||
+                              file.mime_type?.startsWith("image/") ||
+                              file.mime_type === "application/pdf" ? (
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              ) : (
+                                <Download className="h-3.5 w-3.5" />
+                              )}
+                              Open
+                            </Button>
+                            {canManageTask && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteAttachment(file.id, file.file_name)}
+                                title="Delete attachment (Owner / Manager only)"
+                                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => openSignedFile(file.storage_path)}
-                        >
-                          {isLink ||
-                          file.mime_type?.startsWith("image/") ||
-                          file.mime_type === "application/pdf" ? (
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          ) : (
-                            <Download className="h-3.5 w-3.5" />
-                          )}
-                          Open
-                        </Button>
-                      </div>
-                    );
-                  }
-                )}
+                      );
+                    }
+                  )}
               </div>
             </div>
 
