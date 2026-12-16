@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Calendar, FolderKanban, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import type { Department, Profile, ProjectCategory } from "@/types/database";
+import { getFieldRule, type FormFieldConfig } from "@/lib/forms/form-config";
 import { can } from "@/lib/permissions/rbac";
 import {
   Avatar,
@@ -27,6 +28,7 @@ interface ProjectsClientProps {
   categories: ProjectCategory[];
   departments: Department[];
   teamMembers: Profile[];
+  projectFormFields?: FormFieldConfig[];
 }
 
 export function ProjectsClient({
@@ -35,7 +37,19 @@ export function ProjectsClient({
   categories,
   departments,
   teamMembers,
+  projectFormFields,
 }: ProjectsClientProps) {
+  const fName = getFieldRule(projectFormFields, "name", "Project Name");
+  const fDesc = getFieldRule(projectFormFields, "description", "Description");
+  const fDiv = getFieldRule(projectFormFields, "division", "Division");
+  const fCat = getFieldRule(projectFormFields, "category", "Category");
+  const fDept = getFieldRule(projectFormFields, "department", "Requesting Department");
+  const fOwner = getFieldRule(projectFormFields, "owner", "Project Owner");
+  const fPrio = getFieldRule(projectFormFields, "priority", "Priority");
+  const fStat = getFieldRule(projectFormFields, "status", "Status");
+  const fStart = getFieldRule(projectFormFields, "startDate", "Start Date");
+  const fDue = getFieldRule(projectFormFields, "deadline", "Deadline");
+  const fMembers = getFieldRule(projectFormFields, "members", "Project Members");
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [divisionFilter, setDivisionFilter] = useState("all");
@@ -283,7 +297,7 @@ export function ProjectsClient({
       >
         <form onSubmit={handleCreate} className="space-y-4">
           <div>
-            <Label>Project Name *</Label>
+            <Label>{fName.label} *</Label>
             <Input
               required
               placeholder="e.g. Ramadan 2026 Digital Campaign"
@@ -291,112 +305,196 @@ export function ProjectsClient({
               onChange={(e) => setName(e.target.value)}
             />
           </div>
-          <div>
-            <Label>Description</Label>
-            <Textarea
-              placeholder="Goals, deliverables, and key instructions..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </div>
+          {fDesc.visible && (
+            <div>
+              <Label>
+                {fDesc.label}
+                {fDesc.required ? " *" : ""}
+              </Label>
+              <Textarea
+                required={fDesc.required}
+                placeholder="Goals, deliverables, and key instructions..."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div>
-              <Label>Division *</Label>
-              <Select
-                value={division}
-                onChange={(e) => setDivision(e.target.value as "media" | "marketing")}
-              >
-                <option value="marketing">Marketing</option>
-                <option value="media">Media</option>
-              </Select>
-            </div>
-            <div>
-              <Label>Category</Label>
-              <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <Label>Requesting Department</Label>
-              <Select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div>
-              <Label>Project Owner</Label>
-              <Select value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
-                {teamMembers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.full_name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <Label>Priority</Label>
-              <Select value={priority} onChange={(e) => setPriority(e.target.value)}>
-                <option value="low">Low</option>
-                <option value="normal">Normal</option>
-                <option value="high">High</option>
-                <option value="urgent">Urgent</option>
-              </Select>
-            </div>
-            <div>
-              <Label>Status</Label>
-              <Select value={status} onChange={(e) => setStatus(e.target.value)}>
-                <option value="planning">Planning</option>
-                <option value="not_started">Not Started</option>
-                <option value="active">Active</option>
-                <option value="on_hold">On Hold</option>
-                <option value="completed">Completed</option>
-              </Select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <Label>Start Date</Label>
-              <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-            </div>
-            <div>
-              <Label>Deadline</Label>
-              <Input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
-            </div>
-          </div>
-
-          <div>
-            <Label>Project Members</Label>
-            <div className="grid max-h-32 grid-cols-1 gap-1.5 overflow-y-auto rounded-lg border border-slate-200 p-2 dark:border-slate-700 sm:grid-cols-2">
-              {teamMembers.map((m) => (
-                <label
-                  key={m.id}
-                  className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+            {fDiv.visible && (
+              <div>
+                <Label>
+                  {fDiv.label}
+                  {fDiv.required ? " *" : ""}
+                </Label>
+                <Select
+                  required={fDiv.required}
+                  value={division}
+                  onChange={(e) => setDivision(e.target.value as "media" | "marketing")}
                 >
-                  <input
-                    type="checkbox"
-                    checked={memberIds.includes(m.id)}
-                    onChange={() =>
-                      setMemberIds((prev) =>
-                        prev.includes(m.id) ? prev.filter((i) => i !== m.id) : [...prev, m.id]
-                      )
-                    }
-                  />
-                  <span>{m.full_name}</span>
-                </label>
-              ))}
-            </div>
+                  <option value="marketing">Marketing</option>
+                  <option value="media">Media</option>
+                </Select>
+              </div>
+            )}
+            {fCat.visible && (
+              <div>
+                <Label>
+                  {fCat.label}
+                  {fCat.required ? " *" : ""}
+                </Label>
+                <Select
+                  required={fCat.required}
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.target.value)}
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
+            {fDept.visible && (
+              <div>
+                <Label>
+                  {fDept.label}
+                  {fDept.required ? " *" : ""}
+                </Label>
+                <Select
+                  required={fDept.required}
+                  value={departmentId}
+                  onChange={(e) => setDepartmentId(e.target.value)}
+                >
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
           </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {fOwner.visible && (
+              <div>
+                <Label>
+                  {fOwner.label}
+                  {fOwner.required ? " *" : ""}
+                </Label>
+                <Select
+                  required={fOwner.required}
+                  value={ownerId}
+                  onChange={(e) => setOwnerId(e.target.value)}
+                >
+                  {teamMembers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.full_name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
+            {fPrio.visible && (
+              <div>
+                <Label>
+                  {fPrio.label}
+                  {fPrio.required ? " *" : ""}
+                </Label>
+                <Select
+                  required={fPrio.required}
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value)}
+                >
+                  <option value="low">Low</option>
+                  <option value="normal">Normal</option>
+                  <option value="high">High</option>
+                  <option value="urgent">Urgent</option>
+                </Select>
+              </div>
+            )}
+            {fStat.visible && (
+              <div>
+                <Label>
+                  {fStat.label}
+                  {fStat.required ? " *" : ""}
+                </Label>
+                <Select
+                  required={fStat.required}
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                >
+                  <option value="planning">Planning</option>
+                  <option value="not_started">Not Started</option>
+                  <option value="active">Active</option>
+                  <option value="on_hold">On Hold</option>
+                  <option value="completed">Completed</option>
+                </Select>
+              </div>
+            )}
+          </div>
+
+          {(fStart.visible || fDue.visible) && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {fStart.visible && (
+                <div>
+                  <Label>
+                    {fStart.label}
+                    {fStart.required ? " *" : ""}
+                  </Label>
+                  <Input
+                    type="date"
+                    required={fStart.required}
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                  />
+                </div>
+              )}
+              {fDue.visible && (
+                <div>
+                  <Label>
+                    {fDue.label}
+                    {fDue.required ? " *" : ""}
+                  </Label>
+                  <Input
+                    type="date"
+                    required={fDue.required}
+                    value={deadline}
+                    onChange={(e) => setDeadline(e.target.value)}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {fMembers.visible && (
+            <div>
+              <Label>
+                {fMembers.label}
+                {fMembers.required ? " *" : ""}
+              </Label>
+              <div className="grid max-h-32 grid-cols-1 gap-1.5 overflow-y-auto rounded-lg border border-slate-200 p-2 dark:border-slate-700 sm:grid-cols-2">
+                {teamMembers.map((m) => (
+                  <label
+                    key={m.id}
+                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={memberIds.includes(m.id)}
+                      onChange={() =>
+                        setMemberIds((prev) =>
+                          prev.includes(m.id) ? prev.filter((i) => i !== m.id) : [...prev, m.id]
+                        )
+                      }
+                    />
+                    <span>{m.full_name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>

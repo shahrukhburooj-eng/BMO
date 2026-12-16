@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import { Mail, MessageSquare, Save } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import type { Profile } from "@/types/database";
+import type { Department, Profile, ProjectCategory, TaskStatusRecord } from "@/types/database";
+import type { WorkspaceFormConfig } from "@/lib/forms/form-config";
 import { can } from "@/lib/permissions/rbac";
 import { Badge, Button, Card, Input, Label } from "@/components/ui/primitives";
+import { OwnerWorkspaceManager } from "@/components/settings/owner-workspace-manager";
 
 interface SettingsClientProps {
   profile: Profile;
@@ -20,12 +22,19 @@ interface SettingsClientProps {
     resendConfigured: boolean;
     whatsappEnabled: boolean;
   };
+  ownerData?: {
+    departments: Department[];
+    categories: ProjectCategory[];
+    statuses: TaskStatusRecord[];
+    formConfig: WorkspaceFormConfig;
+  } | null;
 }
 
 export function SettingsClient({
   profile,
   prefs,
   integrations,
+  ownerData = null,
 }: SettingsClientProps) {
   const router = useRouter();
   const [fullName, setFullName] = useState(profile.full_name);
@@ -173,6 +182,15 @@ export function SettingsClient({
           </div>
         </form>
       </Card>
+
+      {ownerData && profile.role?.slug === "owner_admin" && (
+        <OwnerWorkspaceManager
+          initialDepartments={ownerData.departments}
+          initialCategories={ownerData.categories}
+          initialStatuses={ownerData.statuses}
+          initialFormConfig={ownerData.formConfig}
+        />
+      )}
 
       {can(profile, "manage_settings") && (
         <Card className="p-6 space-y-4">
