@@ -66,6 +66,7 @@ export interface Profile {
   avatar_url: string | null;
   phone: string | null;
   whatsapp_number: string | null;
+  callmebot_apikey?: string | null;
   designation: string | null;
   weekly_capacity_hours: number;
   can_create_projects: boolean;

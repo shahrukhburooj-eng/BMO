@@ -44,6 +44,8 @@ export function TeamClient({
     designation: "",
     departmentId: "",
     weeklyCapacityHours: "40",
+    whatsappNumber: "",
+    callmebotApiKey: "",
   });
   const isAdmin = can(currentUser, "remove_members");
 
@@ -54,6 +56,8 @@ export function TeamClient({
       designation: m.designation ?? "",
       departmentId: m.department_id ?? "",
       weeklyCapacityHours: String(m.weekly_capacity_hours ?? 40),
+      whatsappNumber: m.whatsapp_number ?? m.phone ?? "",
+      callmebotApiKey: m.callmebot_apikey ?? "",
     });
   }
 
@@ -70,6 +74,8 @@ export function TeamClient({
           designation: editForm.designation,
           departmentId: editForm.departmentId || null,
           weeklyCapacityHours: Number(editForm.weeklyCapacityHours || 40),
+          whatsappNumber: editForm.whatsappNumber,
+          callmebotApiKey: editForm.callmebotApiKey,
         }),
       });
       const data = await res.json();
@@ -464,6 +470,28 @@ export function TeamClient({
                 value={editForm.weeklyCapacityHours}
                 onChange={(e) =>
                   setEditForm({ ...editForm, weeklyCapacityHours: e.target.value })
+                }
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <div>
+              <Label>WhatsApp Number</Label>
+              <Input
+                placeholder="03XXXXXXXXX or +923..."
+                value={editForm.whatsappNumber}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, whatsappNumber: e.target.value })
+                }
+              />
+            </div>
+            <div>
+              <Label>CallMeBot Free WhatsApp Key</Label>
+              <Input
+                placeholder="e.g. 1234567"
+                value={editForm.callmebotApiKey}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, callmebotApiKey: e.target.value })
                 }
               />
             </div>

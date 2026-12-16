@@ -18,6 +18,8 @@ export default async function SettingsPage() {
       profile={profile}
       prefs={prefs}
       integrations={{
+        smtpConfigured: Boolean(process.env.SMTP_USER && process.env.SMTP_PASS),
+        smtpUser: process.env.SMTP_USER ?? null,
         resendConfigured: Boolean(process.env.RESEND_API_KEY),
         whatsappEnabled: process.env.WHATSAPP_ENABLED === "true",
       }}
