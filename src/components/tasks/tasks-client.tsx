@@ -79,7 +79,8 @@ export function TasksClient({
 
   const filtered = initialTasks
     .filter((t) => {
-      if (projectFilter !== "all" && t.project_id !== projectFilter) return false;
+      if (projectFilter === "standalone" && t.project_id) return false;
+      if (projectFilter !== "all" && projectFilter !== "standalone" && t.project_id !== projectFilter) return false;
       if (statusFilter !== "all" && t.status_id !== statusFilter) return false;
       if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
       if (dueFilter !== "all") {
@@ -155,6 +156,7 @@ export function TasksClient({
           </div>
           <Select value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}>
             <option value="all">All Projects</option>
+            <option value="standalone">Standalone (No Project)</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}

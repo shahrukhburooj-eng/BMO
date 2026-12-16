@@ -8,11 +8,17 @@ import { dispatchNotification } from "@/lib/notifications/dispatcher";
 const createTaskSchema = z.object({
   title: z.string().min(2).max(200),
   description: z.string().max(6000).optional().nullable(),
-  projectId: z.string().uuid().optional().nullable(),
+  projectId: z.preprocess(
+    (v) => (v === "" ? null : v),
+    z.string().uuid().nullable().optional()
+  ),
   category: z.string().max(100).optional().nullable(),
   division: z.enum(["media", "marketing"]).default("marketing"),
   priority: z.enum(["low", "normal", "high", "urgent"]).default("normal"),
-  statusId: z.string().uuid().optional(),
+  statusId: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.string().uuid().optional()
+  ),
   startDate: z.string().optional().nullable(),
   dueDate: z.string().optional().nullable(),
   estimatedHours: z.coerce.number().min(0).max(500).default(0),
