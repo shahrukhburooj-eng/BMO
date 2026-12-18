@@ -182,3 +182,54 @@ export async function PATCH(
     return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
 }
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await context.params;
+    const profile = await getCurrentProfile();
+    if (!can(profile, "manage_department_requests")) {
+      return NextResponse.json({ error: "Manager or Admin permission required" }, { status: 403 });
+    }
+
+    const supabase = await getWriteClient();
+    const { data: existing } = await supabase
+      .from("department_requests")
+      .select("id, request_number, title")
+      .eq("id", id)
+      .eq("organization_id", profile!.organization_id)
+      .maybeSingle();
+
+    if (!existing) {
+      return NextResponse.json({ error: "Request not found" }, { status: 404 });
+    }
+
+    const { error } = await supabase
+      .from("department_requests")
+      .delete()
+      .eq("id", id)
+      .eq("organization_id", profile!.organization_id);
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+
+    after(async () => {
+      await supabase.from("activity_logs").insert({
+        organization_id: profile!.organization_id,
+        actor_id: profile!.id,
+        entity_type: "department_request",
+        entity_id: id,
+        action: "request_deleted",
+        summary: `${profile!.full_name} deleted request ${existing.request_number} ("${existing.title}")`,
+      });
+    });
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("Request DELETE error:", err);
+    return NextResponse.json({ error: "Delete failed" }, { status: 500 });
+  }
+}

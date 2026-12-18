@@ -7,8 +7,11 @@ import {
   Check,
   Copy,
   ExternalLink,
+  PauseCircle,
+  PlayCircle,
   Plus,
   RotateCcw,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -128,7 +131,20 @@ export function RequestsClient({
       toast.error("Failed to update status");
       return;
     }
-    toast.success(`Request marked ${status.replace("_", " ")}`);
+    const label = status === "reviewing" ? "Paused / On Hold" : status.replace(/_/g, " ");
+    toast.success(`Request marked ${label}`);
+    router.refresh();
+  }
+
+  async function handleDeleteRequest(id: string, reqNumber: string) {
+    if (!confirm(`Delete request ${reqNumber}? This cannot be undone.`)) return;
+    const res = await fetch(`/api/requests/${id}`, { method: "DELETE" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error(data.error ?? "Failed to delete request");
+      return;
+    }
+    toast.success(`Deleted ${reqNumber}`);
     router.refresh();
   }
 
@@ -210,7 +226,7 @@ export function RequestsClient({
         >
           <option value="all">All Statuses</option>
           <option value="submitted">Submitted</option>
-          <option value="reviewing">Reviewing</option>
+          <option value="reviewing">Paused / On Hold</option>
           <option value="approved">Approved</option>
           <option value="in_production">In Production</option>
           <option value="under_review">Under Review</option>
@@ -238,8 +254,18 @@ export function RequestsClient({
                   <Badge className={PRIORITY_STYLES[req.priority]?.className}>
                     {PRIORITY_STYLES[req.priority]?.label}
                   </Badge>
-                  <Badge className="bg-indigo-50 text-indigo-700 capitalize dark:bg-indigo-950 dark:text-indigo-300">
-                    {req.status.replace("_", " ")}
+                  <Badge
+                    className={
+                      req.status === "reviewing"
+                        ? "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
+                        : req.status === "delivered"
+                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                        : "bg-indigo-50 text-indigo-700 capitalize dark:bg-indigo-950 dark:text-indigo-300"
+                    }
+                  >
+                    {req.status === "reviewing"
+                      ? "Paused / On Hold"
+                      : req.status.replace(/_/g, " ")}
                   </Badge>
                 </div>
                 <h3 className="text-base font-semibold">{req.title}</h3>
@@ -279,6 +305,30 @@ export function RequestsClient({
                         <ArrowRightCircle className="h-3.5 w-3.5" /> Convert to Task
                       </Button>
                     )}
+                  {["submitted", "approved", "in_production"].includes(req.status) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => updateStatus(req.id, "reviewing")}
+                      title="Pause this request for now without assigning yet"
+                    >
+                      <PauseCircle className="h-3.5 w-3.5 text-amber-600" /> Pause
+                    </Button>
+                  )}
+                  {req.status === "reviewing" && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        updateStatus(
+                          req.id,
+                          req.converted_task_id ? "in_production" : "approved"
+                        )
+                      }
+                    >
+                      <PlayCircle className="h-3.5 w-3.5 text-emerald-600" /> Resume
+                    </Button>
+                  )}
                   {req.converted_task_id && (
                     <Button
                       size="sm"
@@ -305,6 +355,14 @@ export function RequestsClient({
                       </Button>
                     </>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteRequest(req.id, req.request_number)}
+                    title="Delete request"
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                 </div>
               )}
             </div>
