@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Check, CheckCircle2, Copy, MessageCircle, Plus } from "lucide-react";
 import { toast } from "sonner";
 import type { Profile, Project, TaskStatusRecord } from "@/types/database";
 import {
@@ -48,6 +49,33 @@ export function CreateTaskModal({
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [checklistText, setChecklistText] = useState("");
   const [saving, setSaving] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [createdTask, setCreatedTask] = useState<{
+    id: string;
+    task_number: string;
+    title: string;
+    priority: string;
+    due_date: string | null;
+    assigneeNames: string[];
+  } | null>(null);
+
+  function buildTaskUrl(id: string) {
+    if (typeof window === "undefined") return `/tasks?taskId=${id}`;
+    return `${window.location.origin}/tasks?taskId=${id}`;
+  }
+
+  function buildWhatsAppText(t: NonNullable<typeof createdTask>) {
+    const url = buildTaskUrl(t.id);
+    const assigned = t.assigneeNames.length ? `\nAssigned to: ${t.assigneeNames.join(", ")}` : "";
+    const due = t.due_date ? `\nDue Date: ${t.due_date}` : "";
+    return `*New Task Assigned (${t.task_number})*\n${t.title}${assigned}\nPriority: ${t.priority.toUpperCase()}${due}\n\nOpen Task:\n${url}`;
+  }
+
+  function handleCloseModal() {
+    setCreatedTask(null);
+    setCopiedLink(false);
+    onClose();
+  }
 
   function toggleAssignee(uid: string) {
     setAssigneeIds((prev) =>
@@ -88,6 +116,17 @@ export function CreateTaskModal({
         return;
       }
       toast.success(`Task ${data.task.task_number} created`);
+      const assigneeNames = teamMembers
+        .filter((m) => assigneeIds.includes(m.id))
+        .map((m) => m.full_name);
+      setCreatedTask({
+        id: data.task.id,
+        task_number: data.task.task_number,
+        title: data.task.title,
+        priority: data.task.priority ?? priority,
+        due_date: data.task.due_date ?? null,
+        assigneeNames,
+      });
       setTitle("");
       setDescription("");
       setStartDate("");
@@ -97,7 +136,6 @@ export function CreateTaskModal({
       setAssigneeIds([]);
       setChecklistText("");
       onCreated();
-      onClose();
     } finally {
       setSaving(false);
     }
@@ -106,11 +144,97 @@ export function CreateTaskModal({
   return (
     <Modal
       open={open}
-      onClose={onClose}
-      title="Create New Task"
-      description="Assign one or multiple team members. Assignees receive instant notifications."
+      onClose={handleCloseModal}
+      title={createdTask ? `Task ${createdTask.task_number} Created!` : "Create New Task"}
+      description={
+        createdTask
+          ? "Copy the direct link or share it directly on WhatsApp to tag the assignee."
+          : "Assign one or multiple team members. Assignees receive instant notifications."
+      }
       maxWidth="max-w-2xl"
     >
+      {createdTask ? (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 dark:border-emerald-900 dark:bg-emerald-950/30">
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                  {createdTask.task_number} — {createdTask.title}
+                </div>
+                <div className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                  {createdTask.assigneeNames.length > 0 && (
+                    <span>Assigned to: <strong>{createdTask.assigneeNames.join(", ")}</strong> · </span>
+                  )}
+                  Priority: <strong className="uppercase">{createdTask.priority}</strong>
+                  {createdTask.due_date && (
+                    <span> · Due: <strong>{createdTask.due_date}</strong></span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <Label>Direct Task Link</Label>
+            <div className="flex gap-2">
+              <Input readOnly value={buildTaskUrl(createdTask.id)} className="font-mono text-xs" />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard.writeText(buildTaskUrl(createdTask.id));
+                  setCopiedLink(true);
+                  toast.success("Task link copied!");
+                  setTimeout(() => setCopiedLink(false), 2500);
+                }}
+              >
+                {copiedLink ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                {copiedLink ? "Copied" : "Copy Link"}
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                navigator.clipboard.writeText(buildWhatsAppText(createdTask));
+                toast.success("WhatsApp message copied — paste & @tag the member!");
+              }}
+            >
+              <Copy className="h-4 w-4" />
+              Copy WhatsApp Message
+            </Button>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(buildWhatsAppText(createdTask))}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-sm font-medium text-white shadow-xs transition hover:bg-emerald-700"
+            >
+              <MessageCircle className="h-4 w-4" />
+              Share on WhatsApp
+            </a>
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setCreatedTask(null);
+                setCopiedLink(false);
+              }}
+            >
+              <Plus className="h-4 w-4" /> Create Another Task
+            </Button>
+            <Button type="button" onClick={handleCloseModal}>
+              Done
+            </Button>
+          </div>
+        </div>
+      ) : (
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <Label>Task Title *</Label>
@@ -245,6 +369,7 @@ export function CreateTaskModal({
           </Button>
         </div>
       </form>
+      )}
     </Modal>
   );
 }

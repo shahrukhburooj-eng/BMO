@@ -4,9 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import {
   CheckCircle2,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   Link2,
+  MessageCircle,
   MessageSquare,
   Paperclip,
   Pencil,
@@ -499,6 +501,37 @@ export function TaskDetailDrawer({
             )}
           </div>
           <div className="flex items-center gap-1">
+            {task && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  title="Copy direct task link"
+                  onClick={() => {
+                    const url = `${window.location.origin}/tasks?taskId=${task.id}`;
+                    navigator.clipboard.writeText(url);
+                    toast.success("Task link copied!");
+                  }}
+                >
+                  <Copy className="h-3.5 w-3.5" /> Copy Link
+                </Button>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    `*Task (${task.task_number})*: ${task.title}${
+                      task.due_date ? `\nDue: ${task.due_date}` : ""
+                    }\n\nOpen Task:\n${
+                      typeof window !== "undefined" ? window.location.origin : "https://bmo-psi.vercel.app"
+                    }/tasks?taskId=${task.id}`
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Share task on WhatsApp"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                </a>
+              </>
+            )}
             {canEditTask && !editingTask && (
               <Button variant="outline" size="sm" onClick={startEditingTask}>
                 <Pencil className="h-3.5 w-3.5" /> Edit Task
