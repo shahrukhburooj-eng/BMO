@@ -371,6 +371,32 @@ export async function PATCH(
       });
 
       if (statusName) {
+        // Automatically sync linked Department Request status with the designer/editor's live task status
+        if (updatedTask.source_request_id) {
+          let syncedReqStatus: string | null = null;
+          if (statusSlug === "completed" || Boolean(updates.completed_at)) {
+            syncedReqStatus = "delivered";
+          } else if (statusSlug === "under_review") {
+            syncedReqStatus = "under_review";
+          } else if (statusSlug === "revision_required") {
+            syncedReqStatus = "revision_required";
+          } else if (statusSlug === "in_progress" || statusSlug === "to_do") {
+            syncedReqStatus = "in_production";
+          }
+          if (syncedReqStatus) {
+            await supabase
+              .from("department_requests")
+              .update({
+                status: syncedReqStatus,
+                ...(syncedReqStatus === "delivered"
+                  ? { delivered_at: new Date().toISOString() }
+                  : {}),
+              })
+              .eq("id", updatedTask.source_request_id)
+              .eq("organization_id", profile.organization_id);
+          }
+        }
+
         const notifType =
           statusSlug === "revision_required" ? "revision_requested" : "task_approved";
 

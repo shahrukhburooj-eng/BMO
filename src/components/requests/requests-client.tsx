@@ -6,7 +6,9 @@ import {
   ArrowRightCircle,
   Check,
   Copy,
+  ExternalLink,
   Plus,
+  RotateCcw,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -130,6 +132,23 @@ export function RequestsClient({
     router.refresh();
   }
 
+  // Auto-match the department's project when opening Convert to Task
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function openConvertModal(req: any) {
+    const deptName = (req.department_name ?? "").toLowerCase().trim();
+    const matched =
+      projects.find((p) => req.department_id && p.department_id === req.department_id) ??
+      (deptName
+        ? projects.find((p) => {
+            const pName = p.name.toLowerCase();
+            return pName.includes(deptName) || deptName.includes(pName.split(" ")[0]);
+          })
+        : undefined);
+    setProjectId(matched?.id ?? "");
+    setCreateProject(false);
+    setConvertTarget(req);
+  }
+
   async function handleConvert(e: React.FormEvent) {
     e.preventDefault();
     if (!convertTarget) return;
@@ -194,6 +213,8 @@ export function RequestsClient({
           <option value="reviewing">Reviewing</option>
           <option value="approved">Approved</option>
           <option value="in_production">In Production</option>
+          <option value="under_review">Under Review</option>
+          <option value="revision_required">Revision Required</option>
           <option value="delivered">Delivered</option>
           <option value="rejected">Rejected</option>
         </Select>
@@ -254,18 +275,35 @@ export function RequestsClient({
                   )}
                   {!req.converted_task_id &&
                     ["submitted", "received", "reviewing", "approved"].includes(req.status) && (
-                      <Button size="sm" onClick={() => setConvertTarget(req)}>
+                      <Button size="sm" onClick={() => openConvertModal(req)}>
                         <ArrowRightCircle className="h-3.5 w-3.5" /> Convert to Task
                       </Button>
                     )}
-                  {req.status === "in_production" && (
+                  {req.converted_task_id && (
                     <Button
                       size="sm"
-                      variant="secondary"
-                      onClick={() => updateStatus(req.id, "delivered")}
+                      variant="outline"
+                      onClick={() => router.push(`/tasks?taskId=${req.converted_task_id}`)}
                     >
-                      <Check className="h-3.5 w-3.5" /> Mark Delivered
+                      <ExternalLink className="h-3.5 w-3.5" /> View Task
                     </Button>
+                  )}
+                  {req.status === "under_review" && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => updateStatus(req.id, "revision_required")}
+                      >
+                        <RotateCcw className="h-3.5 w-3.5 text-amber-600" /> Request Changes
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() => updateStatus(req.id, "delivered")}
+                      >
+                        <Check className="h-3.5 w-3.5" /> Mark Delivered
+                      </Button>
+                    </>
                   )}
                 </div>
               )}

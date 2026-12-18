@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getCurrentProfile } from "@/lib/supabase/server";
 import { getWriteClient } from "@/lib/supabase/write-client";
 import { can } from "@/lib/permissions/rbac";
@@ -33,6 +33,19 @@ export async function PATCH(
     if (body.action === "convert_to_task") {
       const assigneeIds: string[] = Array.isArray(body.assigneeIds) ? body.assigneeIds : [];
       let projectId: string | null = body.projectId || null;
+
+      // Auto-match project belonging to this department if none was explicitly picked
+      if (!projectId && !body.createProject && reqRecord.department_id) {
+        const { data: deptProj } = await supabase
+          .from("projects")
+          .select("id")
+          .eq("organization_id", profile!.organization_id)
+          .eq("department_id", reqRecord.department_id)
+          .is("archived_at", null)
+          .limit(1)
+          .maybeSingle();
+        if (deptProj?.id) projectId = deptProj.id;
+      }
 
       if (body.createProject) {
         const code = "REQ-" + Math.floor(1000 + Math.random() * 9000);
@@ -101,15 +114,6 @@ export async function PATCH(
             assigned_by: profile!.id,
           }))
         );
-        await dispatchNotification({
-          organizationId: profile!.organization_id,
-          userIds: assigneeIds,
-          type: "task_assigned",
-          title: `Department Request Task: ${newTask.task_number}`,
-          body: `Converted from ${reqRecord.request_number} (${reqRecord.category}). Deadline: ${reqRecord.delivery_date}.`,
-          entityType: "task",
-          entityId: newTask.id,
-        });
       }
 
       await supabase
@@ -122,13 +126,26 @@ export async function PATCH(
         })
         .eq("id", id);
 
-      await supabase.from("activity_logs").insert({
-        organization_id: profile!.organization_id,
-        actor_id: profile!.id,
-        entity_type: "department_request",
-        entity_id: id,
-        action: "request_converted",
-        summary: `Converted ${reqRecord.request_number} into task ${newTask.task_number}`,
+      after(async () => {
+        if (assigneeIds.length) {
+          await dispatchNotification({
+            organizationId: profile!.organization_id,
+            userIds: assigneeIds,
+            type: "task_assigned",
+            title: `Department Request Task: ${newTask.task_number}`,
+            body: `Converted from ${reqRecord.request_number} (${reqRecord.department_name ?? "Department"} · ${reqRecord.category}). Deadline: ${reqRecord.delivery_date}.`,
+            entityType: "task",
+            entityId: newTask.id,
+          });
+        }
+        await supabase.from("activity_logs").insert({
+          organization_id: profile!.organization_id,
+          actor_id: profile!.id,
+          entity_type: "department_request",
+          entity_id: id,
+          action: "request_converted",
+          summary: `Converted ${reqRecord.request_number} into task ${newTask.task_number}`,
+        });
       });
 
       return NextResponse.json({ ok: true, task: newTask, projectId });

@@ -1,7 +1,7 @@
 "use client";
 
-import { use, useState } from "react";
-import { CheckCircle2, Send } from "lucide-react";
+import { use, useEffect, useState } from "react";
+import { CheckCircle2, Copy, MessageCircle, Send } from "lucide-react";
 import { toast } from "sonner";
 import {
   Button,
@@ -24,17 +24,32 @@ const CATEGORIES = [
   "Other",
 ];
 
+interface DeptOption {
+  id: string;
+  name: string;
+}
+
 export default function PublicDepartmentRequestPage({
   params,
 }: {
   params: Promise<{ token: string }>;
 }) {
   const { token } = use(params);
-  const [submittedNumber, setSubmittedNumber] = useState<string | null>(null);
+  const [departments, setDepartments] = useState<DeptOption[]>([]);
+  const [submittedInfo, setSubmittedInfo] = useState<{
+    requestNumber: string;
+    title: string;
+    departmentName: string;
+    category: string;
+    deliveryDate: string;
+    requesterName: string;
+    priority: string;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
 
   const [form, setForm] = useState({
     title: "",
+    departmentId: "",
     departmentName: "",
     requesterName: "",
     requesterEmail: "",
@@ -46,6 +61,27 @@ export default function PublicDepartmentRequestPage({
     priority: "normal",
     additionalInstructions: "",
   });
+
+  useEffect(() => {
+    fetch(`/api/requests/public?token=${encodeURIComponent(token)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.departments?.length) {
+          setDepartments(data.departments);
+          const def =
+            data.departments.find((d: DeptOption) => d.id === data.defaultDepartmentId) ??
+            data.departments[0];
+          if (def) {
+            setForm((prev) => ({
+              ...prev,
+              departmentId: def.id,
+              departmentName: def.name,
+            }));
+          }
+        }
+      })
+      .catch(() => {});
+  }, [token]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -61,11 +97,25 @@ export default function PublicDepartmentRequestPage({
         toast.error(data.error ?? "Submission failed");
         return;
       }
-      setSubmittedNumber(data.requestNumber);
+      setSubmittedInfo({
+        requestNumber: data.requestNumber,
+        title: form.title,
+        departmentName: form.departmentName,
+        category: form.category,
+        deliveryDate: form.deliveryDate,
+        requesterName: form.requesterName,
+        priority: form.priority,
+      });
       toast.success(`Request ${data.requestNumber} submitted`);
     } finally {
       setLoading(false);
     }
+  }
+
+  function buildWhatsAppMessage() {
+    if (!submittedInfo) return "";
+    const portalUrl = typeof window !== "undefined" ? `${window.location.origin}/requests` : "https://bmo-psi.vercel.app/requests";
+    return `*New Department Request (${submittedInfo.requestNumber})*\n*Title:* ${submittedInfo.title}\n*Department:* ${submittedInfo.departmentName}\n*Category:* ${submittedInfo.category}\n*Priority:* ${submittedInfo.priority.toUpperCase()}\n*Delivery Date:* ${submittedInfo.deliveryDate}\n*Requested by:* ${submittedInfo.requesterName}\n\nOpen in Burooj Workspace:\n${portalUrl}`;
   }
 
   return (
@@ -85,27 +135,49 @@ export default function PublicDepartmentRequestPage({
           </div>
         </div>
 
-        {submittedNumber ? (
+        {submittedInfo ? (
           <Card className="p-8 text-center">
             <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-500" />
             <h2 className="mt-3 text-xl font-semibold">Request Received!</h2>
             <p className="mt-1 text-sm text-slate-500">
               Your tracking reference number is{" "}
-              <strong className="font-mono text-indigo-600">{submittedNumber}</strong>.
+              <strong className="font-mono text-indigo-600">{submittedInfo.requestNumber}</strong>{" "}
+              ({submittedInfo.departmentName}).
             </p>
             <p className="mt-2 text-xs text-slate-500">
-              The Marketing &amp; Media Manager has been notified and will review your brief shortly.
+              The Marketing &amp; Media Manager has been notified via Email &amp; Workspace. You can also share this request on WhatsApp below:
             </p>
-            <Button
-              className="mt-6"
-              variant="outline"
-              onClick={() => {
-                setSubmittedNumber(null);
-                setForm({ ...form, title: "", brief: "", requiredContent: "" });
-              }}
-            >
-              Submit Another Request
-            </Button>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(buildWhatsAppMessage())}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white shadow-xs transition hover:bg-emerald-700"
+              >
+                <MessageCircle className="h-4 w-4" />
+                Share on WhatsApp
+              </a>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  navigator.clipboard.writeText(buildWhatsAppMessage());
+                  toast.success("Request summary copied for WhatsApp!");
+                }}
+              >
+                <Copy className="h-4 w-4" />
+                Copy Details
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setSubmittedInfo(null);
+                  setForm({ ...form, title: "", brief: "", requiredContent: "" });
+                }}
+              >
+                Submit Another Request
+              </Button>
+            </div>
           </Card>
         ) : (
           <Card className="p-6 sm:p-8">
@@ -123,12 +195,36 @@ export default function PublicDepartmentRequestPage({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <Label>Requesting Department *</Label>
-                  <Input
-                    required
-                    placeholder="e.g. Dawah & Outreach"
-                    value={form.departmentName}
-                    onChange={(e) => setForm({ ...form, departmentName: e.target.value })}
-                  />
+                  {departments.length > 0 ? (
+                    <Select
+                      required
+                      value={form.departmentId}
+                      onChange={(e) => {
+                        const selected = departments.find((d) => d.id === e.target.value);
+                        setForm({
+                          ...form,
+                          departmentId: e.target.value,
+                          departmentName: selected?.name ?? "",
+                        });
+                      }}
+                    >
+                      <option value="" disabled>
+                        Select your department...
+                      </option>
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </Select>
+                  ) : (
+                    <Input
+                      required
+                      placeholder="e.g. Female Wing, Academics..."
+                      value={form.departmentName}
+                      onChange={(e) => setForm({ ...form, departmentName: e.target.value })}
+                    />
+                  )}
                 </div>
                 <div>
                   <Label>Category *</Label>
