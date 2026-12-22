@@ -35,13 +35,17 @@ export default async function DashboardPage() {
       .limit(20),
   ]);
 
+  const internalTeam = ((team as Profile[]) ?? []).filter(
+    (m) => m.role?.slug !== "department_user"
+  );
+
   return (
     <DashboardClient
       currentUser={profile}
       projects={projects ?? []}
       tasks={tasks ?? []}
       statuses={(statuses as TaskStatusRecord[]) ?? []}
-      teamMembers={(team as Profile[]) ?? []}
+      teamMembers={internalTeam}
       departments={(departments as Department[]) ?? []}
       recentActivity={activity ?? []}
     />

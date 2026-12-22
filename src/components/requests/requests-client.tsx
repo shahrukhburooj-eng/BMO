@@ -7,7 +7,9 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Eye,
   PauseCircle,
+  Pencil,
   PlayCircle,
   Plus,
   RotateCcw,
@@ -63,6 +65,19 @@ export function RequestsClient({
   const isManager = can(currentUser, "manage_department_requests");
   const [statusFilter, setStatusFilter] = useState("all");
   const [submitOpen, setSubmitOpen] = useState(false);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [viewTarget, setViewTarget] = useState<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [editTarget, setEditTarget] = useState<any>(null);
+  const [editForm, setEditForm] = useState({
+    title: "",
+    category: "Poster Design",
+    priority: "normal",
+    deliveryDate: "",
+    brief: "",
+    requiredContent: "",
+    additionalInstructions: "",
+  });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [convertTarget, setConvertTarget] = useState<any>(null);
 
@@ -134,6 +149,50 @@ export function RequestsClient({
     const label = status === "reviewing" ? "Paused / On Hold" : status.replace(/_/g, " ");
     toast.success(`Request marked ${label}`);
     router.refresh();
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function openEditModal(req: any) {
+    setEditTarget(req);
+    setEditForm({
+      title: req.title ?? "",
+      category: req.category ?? "Poster Design",
+      priority: req.priority ?? "normal",
+      deliveryDate: req.delivery_date ?? "",
+      brief: req.brief ?? "",
+      requiredContent: req.required_content ?? "",
+      additionalInstructions: req.additional_instructions ?? "",
+    });
+  }
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editTarget) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/requests/${editTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "edit_request",
+          ...editForm,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Failed to update request");
+        return;
+      }
+      toast.success(
+        editTarget.converted_task_id
+          ? `Updated ${editTarget.request_number} & synced changes to the assigned task!`
+          : `Updated ${editTarget.request_number}`
+      );
+      setEditTarget(null);
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleDeleteRequest(id: string, reqNumber: string) {
@@ -268,93 +327,124 @@ export function RequestsClient({
                       : req.status.replace(/_/g, " ")}
                   </Badge>
                 </div>
-                <h3 className="text-base font-semibold">{req.title}</h3>
+                <button
+                  type="button"
+                  onClick={() => setViewTarget(req)}
+                  className="text-left text-base font-semibold hover:text-indigo-600 hover:underline"
+                >
+                  {req.title}
+                </button>
                 <p className="text-xs text-slate-500">
                   {req.department_name ?? "Department"} · Requested by{" "}
                   <strong>{req.requester_name}</strong> ({req.requester_email}) · Needed by{" "}
                   <strong>{formatDate(req.delivery_date)}</strong>
                 </p>
-                <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">
+                <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">
                   {req.brief}
                 </p>
               </div>
 
-              {isManager && (
-                <div className="flex flex-wrap gap-2">
-                  {req.status === "submitted" && (
-                    <>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setViewTarget(req)}
+                >
+                  <Eye className="h-3.5 w-3.5" /> Details
+                </Button>
+
+                {(isManager || req.requester_user_id === currentUser.id) && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openEditModal(req)}
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Edit
+                  </Button>
+                )}
+
+                {isManager && (
+                  <>
+                    {req.status === "submitted" && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => updateStatus(req.id, "approved")}
+                        >
+                          <Check className="h-3.5 w-3.5 text-emerald-600" /> Approve
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => updateStatus(req.id, "rejected")}
+                        >
+                          <XCircle className="h-3.5 w-3.5 text-rose-500" /> Reject
+                        </Button>
+                      </>
+                    )}
+                    {!req.converted_task_id &&
+                      ["submitted", "received", "reviewing", "approved"].includes(req.status) && (
+                        <Button size="sm" onClick={() => openConvertModal(req)}>
+                          <ArrowRightCircle className="h-3.5 w-3.5" /> Convert to Task
+                        </Button>
+                      )}
+                    {["submitted", "approved", "in_production"].includes(req.status) && (
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => updateStatus(req.id, "approved")}
+                        onClick={() => updateStatus(req.id, "reviewing")}
+                        title="Pause this request for now without assigning yet"
                       >
-                        <Check className="h-3.5 w-3.5 text-emerald-600" /> Approve
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => updateStatus(req.id, "rejected")}
-                      >
-                        <XCircle className="h-3.5 w-3.5 text-rose-500" /> Reject
-                      </Button>
-                    </>
-                  )}
-                  {!req.converted_task_id &&
-                    ["submitted", "received", "reviewing", "approved"].includes(req.status) && (
-                      <Button size="sm" onClick={() => openConvertModal(req)}>
-                        <ArrowRightCircle className="h-3.5 w-3.5" /> Convert to Task
+                        <PauseCircle className="h-3.5 w-3.5 text-amber-600" /> Pause
                       </Button>
                     )}
-                  {["submitted", "approved", "in_production"].includes(req.status) && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => updateStatus(req.id, "reviewing")}
-                      title="Pause this request for now without assigning yet"
-                    >
-                      <PauseCircle className="h-3.5 w-3.5 text-amber-600" /> Pause
-                    </Button>
-                  )}
-                  {req.status === "reviewing" && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        updateStatus(
-                          req.id,
-                          req.converted_task_id ? "in_production" : "approved"
-                        )
-                      }
-                    >
-                      <PlayCircle className="h-3.5 w-3.5 text-emerald-600" /> Resume
-                    </Button>
-                  )}
-                  {req.converted_task_id && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => router.push(`/tasks?taskId=${req.converted_task_id}`)}
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" /> View Task
-                    </Button>
-                  )}
-                  {req.status === "under_review" && (
-                    <>
+                    {req.status === "reviewing" && (
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => updateStatus(req.id, "revision_required")}
+                        onClick={() =>
+                          updateStatus(
+                            req.id,
+                            req.converted_task_id ? "in_production" : "approved"
+                          )
+                        }
                       >
-                        <RotateCcw className="h-3.5 w-3.5 text-amber-600" /> Request Changes
+                        <PlayCircle className="h-3.5 w-3.5 text-emerald-600" /> Resume
                       </Button>
+                    )}
+                    {req.converted_task_id && (
                       <Button
                         size="sm"
-                        onClick={() => updateStatus(req.id, "delivered")}
+                        variant="outline"
+                        onClick={() => router.push(`/tasks?taskId=${req.converted_task_id}`)}
                       >
-                        <Check className="h-3.5 w-3.5" /> Mark Delivered
+                        <ExternalLink className="h-3.5 w-3.5" /> View Task
                       </Button>
-                    </>
-                  )}
+                    )}
+                    {req.status === "under_review" && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => updateStatus(req.id, "revision_required")}
+                        >
+                          <RotateCcw className="h-3.5 w-3.5 text-amber-600" /> Request Changes
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => updateStatus(req.id, "delivered")}
+                        >
+                          <Check className="h-3.5 w-3.5" /> Mark Delivered
+                        </Button>
+                      </>
+                    )}
+                  </>
+                )}
+
+                {/* Owner/Manager can always delete; Department User can only delete BEFORE it is assigned to a task */}
+                {(isManager ||
+                  (req.requester_user_id === currentUser.id && !req.converted_task_id)) && (
                   <button
                     type="button"
                     onClick={() => handleDeleteRequest(req.id, req.request_number)}
@@ -363,8 +453,8 @@ export function RequestsClient({
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </Card>
         ))}
@@ -513,7 +603,9 @@ export function RequestsClient({
           <div>
             <Label>Assign Team Members</Label>
             <div className="grid max-h-40 grid-cols-1 gap-1.5 overflow-y-auto rounded-lg border border-slate-200 p-2 dark:border-slate-700 sm:grid-cols-2">
-              {teamMembers.map((m) => (
+              {teamMembers
+                .filter((m) => m.role?.slug !== "department_user")
+                .map((m) => (
                 <label
                   key={m.id}
                   className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -541,6 +633,199 @@ export function RequestsClient({
             </Button>
             <Button type="submit" disabled={busy}>
               {busy ? "Converting..." : "Convert & Assign"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Full Request Details Modal (inspect everything before assigning) */}
+      <Modal
+        open={Boolean(viewTarget)}
+        onClose={() => setViewTarget(null)}
+        title={viewTarget ? `${viewTarget.request_number} — ${viewTarget.title}` : "Request Details"}
+        description={
+          viewTarget
+            ? `${viewTarget.department_name ?? "Department"} · ${viewTarget.category} · Needed by ${formatDate(viewTarget.delivery_date)}`
+            : ""
+        }
+        maxWidth="max-w-2xl"
+      >
+        {viewTarget && (
+          <div className="space-y-4 text-sm">
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-900/50">
+              <div>
+                <span className="text-slate-400">Requested By:</span>{" "}
+                <strong className="text-slate-800 dark:text-slate-100">{viewTarget.requester_name}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400">Email:</span>{" "}
+                <strong className="text-slate-800 dark:text-slate-100">{viewTarget.requester_email}</strong>
+              </div>
+              {viewTarget.requester_phone && (
+                <div>
+                  <span className="text-slate-400">Phone / WhatsApp:</span>{" "}
+                  <strong className="text-slate-800 dark:text-slate-100">{viewTarget.requester_phone}</strong>
+                </div>
+              )}
+              <div>
+                <span className="text-slate-400">Priority:</span>{" "}
+                <strong className="uppercase text-slate-800 dark:text-slate-100">{viewTarget.priority}</strong>
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1 text-xs font-semibold uppercase text-slate-500">Detailed Brief</div>
+              <div className="whitespace-pre-wrap rounded-xl border border-slate-200 p-3.5 text-slate-700 dark:border-slate-800 dark:text-slate-200">
+                {viewTarget.brief}
+              </div>
+            </div>
+
+            {viewTarget.required_content && (
+              <div>
+                <div className="mb-1 text-xs font-semibold uppercase text-slate-500">
+                  Required Text / Copy
+                </div>
+                <div className="whitespace-pre-wrap rounded-xl border border-slate-200 p-3.5 text-slate-700 dark:border-slate-800 dark:text-slate-200">
+                  {viewTarget.required_content}
+                </div>
+              </div>
+            )}
+
+            {viewTarget.additional_instructions && (
+              <div>
+                <div className="mb-1 text-xs font-semibold uppercase text-slate-500">
+                  Additional Instructions / Reference Links
+                </div>
+                <div className="whitespace-pre-wrap rounded-xl border border-slate-200 p-3.5 text-slate-700 dark:border-slate-800 dark:text-slate-200">
+                  {viewTarget.additional_instructions}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              {(isManager || viewTarget.requester_user_id === currentUser.id) && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const target = viewTarget;
+                    setViewTarget(null);
+                    openEditModal(target);
+                  }}
+                >
+                  <Pencil className="h-4 w-4" /> Edit Request
+                </Button>
+              )}
+              {isManager &&
+                !viewTarget.converted_task_id &&
+                ["submitted", "received", "reviewing", "approved"].includes(viewTarget.status) && (
+                  <Button
+                    onClick={() => {
+                      const target = viewTarget;
+                      setViewTarget(null);
+                      openConvertModal(target);
+                    }}
+                  >
+                    <ArrowRightCircle className="h-4 w-4" /> Convert &amp; Assign Task
+                  </Button>
+                )}
+              <Button variant="outline" onClick={() => setViewTarget(null)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Edit Request Modal (Requester + Manager/Owner) */}
+      <Modal
+        open={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+        title={`Edit Request ${editTarget?.request_number ?? ""}`}
+        description={
+          editTarget?.converted_task_id
+            ? "This request is already assigned — saving updates will automatically sync to the assigned task & notify the team."
+            : "Update the request brief, required copy, or delivery date."
+        }
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleSaveEdit} className="space-y-4">
+          <div>
+            <Label>Request Title *</Label>
+            <Input
+              required
+              value={editForm.title}
+              onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <Label>Category</Label>
+              <Select
+                value={editForm.category}
+                onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label>Priority</Label>
+              <Select
+                value={editForm.priority}
+                onChange={(e) => setEditForm({ ...editForm, priority: e.target.value })}
+              >
+                <option value="low">Low</option>
+                <option value="normal">Normal</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </Select>
+            </div>
+            <div>
+              <Label>Delivery Date *</Label>
+              <Input
+                type="date"
+                required
+                value={editForm.deliveryDate}
+                onChange={(e) => setEditForm({ ...editForm, deliveryDate: e.target.value })}
+              />
+            </div>
+          </div>
+          <div>
+            <Label>Detailed Brief *</Label>
+            <Textarea
+              required
+              rows={4}
+              value={editForm.brief}
+              onChange={(e) => setEditForm({ ...editForm, brief: e.target.value })}
+            />
+          </div>
+          <div>
+            <Label>Required Text / Copy</Label>
+            <Textarea
+              rows={3}
+              value={editForm.requiredContent}
+              onChange={(e) => setEditForm({ ...editForm, requiredContent: e.target.value })}
+            />
+          </div>
+          <div>
+            <Label>Additional Instructions / Reference Links</Label>
+            <Textarea
+              rows={2}
+              value={editForm.additionalInstructions}
+              onChange={(e) =>
+                setEditForm({ ...editForm, additionalInstructions: e.target.value })
+              }
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setEditTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Saving..." : "Save Changes"}
             </Button>
           </div>
         </form>

@@ -11,8 +11,8 @@ export async function PATCH(
   try {
     const { id } = await context.params;
     const profile = await getCurrentProfile();
-    if (!can(profile, "manage_department_requests")) {
-      return NextResponse.json({ error: "Manager permission required" }, { status: 403 });
+    if (!profile) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const body = await request.json();
@@ -22,11 +22,137 @@ export async function PATCH(
       .from("department_requests")
       .select("*")
       .eq("id", id)
-      .eq("organization_id", profile!.organization_id)
+      .eq("organization_id", profile.organization_id)
       .single();
 
     if (!reqRecord) {
       return NextResponse.json({ error: "Request not found" }, { status: 404 });
+    }
+
+    const isMgr = can(profile, "manage_department_requests");
+    const isRequester = reqRecord.requester_user_id === profile.id;
+
+    // Action: Edit / Update request details (allowed for Manager/Owner AND the requesting department user even after assignment)
+    if (body.action === "edit_request") {
+      if (!isMgr && !isRequester) {
+        return NextResponse.json(
+          { error: "Only the requester, Manager, or Owner can edit this request" },
+          { status: 403 }
+        );
+      }
+
+      const nextTitle = String(body.title ?? reqRecord.title).trim();
+      const nextBrief = String(body.brief ?? reqRecord.brief).trim();
+      const nextCategory = String(body.category ?? reqRecord.category);
+      const nextPriority = String(body.priority ?? reqRecord.priority);
+      const nextDeliveryDate = String(body.deliveryDate ?? reqRecord.delivery_date);
+      const nextRequiredContent =
+        body.requiredContent !== undefined
+          ? String(body.requiredContent ?? "").trim() || null
+          : reqRecord.required_content;
+      const nextInstructions =
+        body.additionalInstructions !== undefined
+          ? String(body.additionalInstructions ?? "").trim() || null
+          : reqRecord.additional_instructions;
+
+      if (nextTitle.length < 3 || nextBrief.length < 5) {
+        return NextResponse.json(
+          { error: "Title and Detailed Brief are required" },
+          { status: 400 }
+        );
+      }
+
+      const { data: updatedReq, error: updErr } = await supabase
+        .from("department_requests")
+        .update({
+          title: nextTitle,
+          brief: nextBrief,
+          category: nextCategory,
+          priority: nextPriority,
+          delivery_date: nextDeliveryDate,
+          required_content: nextRequiredContent,
+          additional_instructions: nextInstructions,
+        })
+        .eq("id", id)
+        .eq("organization_id", profile.organization_id)
+        .select("*")
+        .single();
+
+      if (updErr || !updatedReq) {
+        return NextResponse.json({ error: updErr?.message ?? "Update failed" }, { status: 400 });
+      }
+
+      // If already converted into a Task, sync the updated brief/deadline to that Task and notify assignees + Managers
+      after(async () => {
+        if (reqRecord.converted_task_id) {
+          await supabase
+            .from("tasks")
+            .update({
+              title: `[${reqRecord.request_number}] ${nextTitle}`,
+              description: `${nextBrief}\n\nRequired Content:\n${
+                nextRequiredContent ?? "—"
+              }\n\nAdditional Instructions:\n${nextInstructions ?? "—"}`,
+              category: nextCategory,
+              priority: nextPriority,
+              due_date: nextDeliveryDate,
+            })
+            .eq("id", reqRecord.converted_task_id)
+            .eq("organization_id", profile.organization_id);
+
+          const [{ data: assignees }, { data: orgProfiles }] = await Promise.all([
+            supabase
+              .from("task_assignees")
+              .select("user_id")
+              .eq("task_id", reqRecord.converted_task_id),
+            supabase
+              .from("profiles")
+              .select("id, role:roles(slug)")
+              .eq("organization_id", profile.organization_id)
+              .eq("status", "active"),
+          ]);
+
+          const notifySet = new Set<string>();
+          for (const a of (assignees ?? []) as Array<{ user_id: string }>) {
+            if (a.user_id !== profile.id) notifySet.add(a.user_id);
+          }
+          for (const p of (orgProfiles ?? []) as Array<{
+            id: string;
+            role?: { slug?: string } | Array<{ slug?: string }>;
+          }>) {
+            const slug = Array.isArray(p.role) ? p.role[0]?.slug : p.role?.slug;
+            if ((slug === "owner_admin" || slug === "manager") && p.id !== profile.id) {
+              notifySet.add(p.id);
+            }
+          }
+
+          if (notifySet.size > 0) {
+            await dispatchNotification({
+              organizationId: profile.organization_id,
+              userIds: Array.from(notifySet),
+              type: "revision_requested",
+              title: `Request Updated: ${reqRecord.request_number} — ${nextTitle}`,
+              body: `${profile.full_name} updated the brief/details for ${reqRecord.request_number}. The linked task has been updated automatically.`,
+              entityType: "task",
+              entityId: reqRecord.converted_task_id,
+            });
+          }
+        }
+
+        await supabase.from("activity_logs").insert({
+          organization_id: profile.organization_id,
+          actor_id: profile.id,
+          entity_type: "department_request",
+          entity_id: id,
+          action: "request_updated",
+          summary: `${profile.full_name} updated details of ${reqRecord.request_number}`,
+        });
+      });
+
+      return NextResponse.json({ request: updatedReq });
+    }
+
+    if (!isMgr) {
+      return NextResponse.json({ error: "Manager permission required" }, { status: 403 });
     }
 
     // Action: Convert approved request into a Task (and optionally a Project)
@@ -190,27 +316,45 @@ export async function DELETE(
   try {
     const { id } = await context.params;
     const profile = await getCurrentProfile();
-    if (!can(profile, "manage_department_requests")) {
-      return NextResponse.json({ error: "Manager or Admin permission required" }, { status: 403 });
+    if (!profile) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const supabase = await getWriteClient();
     const { data: existing } = await supabase
       .from("department_requests")
-      .select("id, request_number, title")
+      .select("id, request_number, title, requester_user_id, converted_task_id")
       .eq("id", id)
-      .eq("organization_id", profile!.organization_id)
+      .eq("organization_id", profile.organization_id)
       .maybeSingle();
 
     if (!existing) {
       return NextResponse.json({ error: "Request not found" }, { status: 404 });
     }
 
+    const isMgr = can(profile, "manage_department_requests");
+    const isRequester = existing.requester_user_id === profile.id;
+
+    if (!isMgr) {
+      if (!isRequester) {
+        return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+      }
+      if (existing.converted_task_id) {
+        return NextResponse.json(
+          {
+            error:
+              "This request is already assigned to the Media/Marketing team and cannot be deleted. You can still edit/update its details.",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     const { error } = await supabase
       .from("department_requests")
       .delete()
       .eq("id", id)
-      .eq("organization_id", profile!.organization_id);
+      .eq("organization_id", profile.organization_id);
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 });
@@ -218,12 +362,12 @@ export async function DELETE(
 
     after(async () => {
       await supabase.from("activity_logs").insert({
-        organization_id: profile!.organization_id,
-        actor_id: profile!.id,
+        organization_id: profile.organization_id,
+        actor_id: profile.id,
         entity_type: "department_request",
         entity_id: id,
         action: "request_deleted",
-        summary: `${profile!.full_name} deleted request ${existing.request_number} ("${existing.title}")`,
+        summary: `${profile.full_name} deleted request ${existing.request_number} ("${existing.title}")`,
       });
     });
 
