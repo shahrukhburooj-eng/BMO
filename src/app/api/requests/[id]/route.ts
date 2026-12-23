@@ -293,6 +293,27 @@ export async function PATCH(
 
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
+    // If Manager marks the request Delivered, also mark the linked task Completed so both stay in sync
+    if (status === "delivered" && reqRecord.converted_task_id) {
+      const { data: doneStatus } = await supabase
+        .from("task_statuses")
+        .select("id")
+        .eq("organization_id", profile.organization_id)
+        .eq("is_terminal", true)
+        .limit(1)
+        .maybeSingle();
+      if (doneStatus?.id) {
+        await supabase
+          .from("tasks")
+          .update({
+            status_id: doneStatus.id,
+            completed_at: new Date().toISOString(),
+          })
+          .eq("id", reqRecord.converted_task_id)
+          .eq("organization_id", profile.organization_id);
+      }
+    }
+
     await supabase.from("activity_logs").insert({
       organization_id: profile!.organization_id,
       actor_id: profile!.id,

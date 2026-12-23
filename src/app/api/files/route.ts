@@ -173,6 +173,7 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const path = searchParams.get("path");
+  const downloadName = searchParams.get("download");
   if (!path) {
     return NextResponse.json({ error: "File path required" }, { status: 400 });
   }
@@ -184,7 +185,7 @@ export async function GET(request: Request) {
   const supabase = await getWriteClient();
   const { data, error } = await supabase.storage
     .from("workspace-files")
-    .createSignedUrl(path, 300);
+    .createSignedUrl(path, 300, downloadName ? { download: downloadName } : undefined);
 
   if (error || !data?.signedUrl) {
     return NextResponse.json(

@@ -728,6 +728,20 @@ export function RequestsClient({
                     <ArrowRightCircle className="h-4 w-4" /> Convert &amp; Assign Task
                   </Button>
                 )}
+              {isManager &&
+                viewTarget.status !== "delivered" &&
+                viewTarget.status !== "rejected" && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      const id = viewTarget.id;
+                      setViewTarget(null);
+                      updateStatus(id, "delivered");
+                    }}
+                  >
+                    <Check className="h-4 w-4 text-emerald-600" /> Mark Delivered / Complete
+                  </Button>
+                )}
               <Button variant="outline" onClick={() => setViewTarget(null)}>
                 Close
               </Button>

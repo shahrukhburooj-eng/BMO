@@ -382,18 +382,30 @@ export function TaskDetailDrawer({
     onUpdated();
   }
 
-  async function openSignedFile(path: string) {
+  async function openSignedFile(path: string, downloadFileName?: string) {
     if (path.startsWith("http://") || path.startsWith("https://")) {
       window.open(path, "_blank", "noopener,noreferrer");
       return;
     }
-    const res = await fetch(`/api/files?path=${encodeURIComponent(path)}`);
+    const qs = downloadFileName
+      ? `path=${encodeURIComponent(path)}&download=${encodeURIComponent(downloadFileName)}`
+      : `path=${encodeURIComponent(path)}`;
+    const res = await fetch(`/api/files?${qs}`);
     const data = await res.json();
     if (!res.ok || !data.url) {
-      toast.error("Unable to open file");
+      toast.error(downloadFileName ? "Unable to download file" : "Unable to open file");
       return;
     }
-    window.open(data.url, "_blank", "noopener,noreferrer");
+    if (downloadFileName) {
+      const a = document.createElement("a");
+      a.href = data.url;
+      a.download = downloadFileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } else {
+      window.open(data.url, "_blank", "noopener,noreferrer");
+    }
   }
 
   async function handleLogManualTime(e: React.FormEvent) {
@@ -1111,15 +1123,20 @@ export function TaskDetailDrawer({
                               size="sm"
                               onClick={() => openSignedFile(file.storage_path)}
                             >
-                              {isLink ||
-                              file.mime_type?.startsWith("image/") ||
-                              file.mime_type === "application/pdf" ? (
-                                <ExternalLink className="h-3.5 w-3.5" />
-                              ) : (
-                                <Download className="h-3.5 w-3.5" />
-                              )}
+                              <ExternalLink className="h-3.5 w-3.5" />
                               Open
                             </Button>
+                            {!isLink && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                title={`Download ${file.file_name}`}
+                                onClick={() => openSignedFile(file.storage_path, file.file_name)}
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                Download
+                              </Button>
+                            )}
                             {canManageTask && (
                               <button
                                 type="button"
